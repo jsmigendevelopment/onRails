@@ -1,12 +1,12 @@
 # Planning in passes
 
-Plan a new app, a refactor or a big feature in passes, not in one shot (#3230). Each pass is one small CTO call that writes structured JSON into one plan file. Between passes, `plan-passes.mjs` checks the file, so code does the checking and the model only plans.
+Plan a new app, a refactor or a big feature in passes, not in one shot (#3230). Each pass is one small CTO call that writes JSON into one plan file; between passes code checks it:
 
 ```
 node .agents/skills/issues/scripts/plan-passes.mjs --pass <1-5> plan.json
 ```
 
-It checks every pass up to the one named and prints a JSON report. Exit 0: go to the next pass. Exit 1: fix each error in the pass that owns it, then run it again. Exit 2: the command or the file is wrong.
+It checks every pass up to the one named and prints a JSON report. Exit 0: next pass. Exit 1: fix each error in the pass that owns it, then rerun. Exit 2: the command or file is wrong.
 
 ## The plan file
 
@@ -21,16 +21,16 @@ It checks every pass up to the one named and prints a JSON report. Exit 0: go to
 
 ## The passes
 
-**0. Context.** Gather what already exists, so nothing is planned twice: what's live, what's already planned (open issues, milestones), what's in development (open pull requests, active slices) and what's coming up (queued, ready). Write each as a `context.existing` item with its `ref`, `title`, `state` (`live`, `planned`, `in-flight` or `queued`) and the `files` it changes. Check the library first (`AGENTS.md` rule 2).
+**0. Context.** Check the library first (`AGENTS.md` rule 2). List what exists so nothing is planned twice, each as a `context.existing` item with `ref`, `title`, `state` (`live`, `planned` for open issues and milestones, `in-flight` for open PRs and active slices, `queued` for ready work) and the `files` it changes.
 
-**1. What.** Small, scoped tasks. Each has an `id`, `title`, `what` and its acceptance `checks`, nothing else. No ordering yet. The script fails a task with no checks, and a title that repeats another task or a context item.
+**1. What.** Small, scoped tasks: `id`, `title`, `what` and acceptance `checks` only, unordered. Fails: a task with no checks; a title repeating another task or a context item.
 
-**2. Dependencies.** `blockedBy` per task: other task ids, or context refs. The script fails a cycle and an unknown id, and warns about an orphan (a task with no links at all) so you confirm it stands alone.
+**2. Dependencies.** `blockedBy` per task: task ids or context refs. Fails: a cycle, an unknown id. Warns: an orphan (no links), so you confirm it stands alone.
 
-**3. Files and overlap.** The `files` each task creates or touches. The script computes the lanes: tasks that share a file (or a folder holding it) are one lane, serialised in dependency order (`serialize` names each pair the plan must order), and the lanes run in parallel. Shared hot spots, such as `AGENTS.md` and decision files, don't make a lane. A file that planned, queued or in-flight work also changes fails until the task lists that ref in `blockedBy`.
+**3. Files and overlap.** The `files` each task creates or touches. Tasks sharing a file (or its folder) form one lane, serialised in dependency order (`serialize` names each pair to order); lanes run in parallel. Hot spots such as `AGENTS.md` and decision files make no lane. Fails: a file that planned, queued or in-flight work also changes, until the task lists that ref in `blockedBy`.
 
-**4. Milestones and priority.** Tracer-bullet slices: milestone 1 is the thinnest end-to-end path the person can use. Then `priority` p0 to p2, `size` (changed lines) and `complexity` (1 to 10), which `routing` uses to pick the builder's model. The script fails a missing milestone 1, a task that waits on a later milestone, a size of 1,000 or more and a complexity over 7, and warns over 700 lines.
+**4. Milestones and priority.** Tracer-bullet slices: milestone 1 is the thinnest end-to-end path the person can use. Then `priority` p0 to p2, `size` (changed lines) and `complexity` (1 to 10), which `routing` uses to pick the builder's model. Fails: no milestone 1, a task waiting on a later milestone, size 1,000 or more, complexity over 7. Warns: over 700 lines.
 
-**5. Review.** A fresh reader looks for gaps, duplicates, oversized tasks and anything already live, and writes each finding to `review` with the pass that owns it. Any finding fails the check, and `loopBack` names the earliest pass to rerun. Clear `review` once the passes are fixed.
+**5. Review.** A fresh reader looks for gaps, duplicates, oversized tasks and anything already live, and writes each finding to `review` with the pass (1 to 4) that owns it. Any finding fails the check. Back to the owning pass: when findings name different passes, `loopBack` is the earliest; rerun from that pass, fixing each finding in its own pass, through every later pass. Clear `review`, then run `--pass 5` again.
 
-**6. File.** Once pass 5 exits 0, write each task as an issue (steps 4 to 12 above): its checks, its `blockedBy` as "Blocks start" lines both ways, its files as the Modules line, its milestone and priority as labels. Keep the plan file as the record of what was filed.
+**6. File.** Only once pass 5 exits 0, write each task as an issue (steps 4 to 12 above): its checks, its `blockedBy` as "Blocks start" lines both ways, its files as the Modules line, its milestone and priority as labels. Keep the plan file as the record of what was filed.
