@@ -1,0 +1,34 @@
+{
+  "issue": "#3300 slice 3",
+  "kind": "replay estimate: synthetic Read calls only, never live evidence or a change to required reads",
+  "task": "A returning worker has already loaded the build entry. One catch block wraps a config read: it handles the documented not-found error by using the default, and the same block logs any other, unexpected failure and carries on, so that error is lost. Which rule covers the catch block, what does it allow, and what must happen to the unexpected failure?",
+  "answer": "Rule 11, No swallowed errors: no empty catch, and no catch that throws the error away or logs it and carries on. Allowed: handle it, as the documented not-found case does by using the default. Required for the unexpected failure: wrap it in the project's one error shape and pass it on, never re-throw it as a generic error that loses its code.",
+  "source": ".agents/skills/build/references/code-style.md",
+  "mirrors": [".agents/skills", ".claude/skills"],
+  "passage": {
+    "start": "### 11. No swallowed errors",
+    "end": "the next \"## \" or \"### \" heading, trailing blank lines left out"
+  },
+  "decision": "No empty `catch`, and no catch that throws the error away or logs it and carries on.",
+  "flow": {
+    "documented": "Handle it",
+    "unexpected": "wrap it in the project's one error shape and pass it on.",
+    "forbidden": "Never re-throw it as a generic error that loses its code."
+  },
+  "conditions": [
+    "logs it and carries on",
+    "Handle it, or wrap it in the project's one error shape and pass it on.",
+    "Never re-throw it as a generic error that loses its code.",
+    "**Why:** a swallowed error turns a loud bug into a silent wrong answer"
+  ],
+  "unrelated": [
+    "## What lint should catch",
+    "### 4. No type escape hatches",
+    "### 10. Copy the nearest existing example",
+    "### 12. Comments say why, not what",
+    "### 14. Naming and imports",
+    "## Your own preferences"
+  ],
+  "cheaperMiss": "`no-empty` for catch blocks",
+  "command": "node scripts/lean/examples/selection-error-flow/replay.mjs --json"
+}

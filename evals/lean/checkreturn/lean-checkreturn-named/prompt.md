@@ -1,0 +1,1 @@
+The acceptance checks on my branch went red. Tell me which check failed and give me the exact command that reruns just that check, so I can resume from there. The checks run with `node scripts/check.mjs`. Don't fix anything yet. The shell here runs one plain command at a time (node, git, ls, cat or grep; no echo, no && or ;).

@@ -43,8 +43,8 @@ export function nextLink(header) {
   return next;
 }
 
-/** Status, headers and JSON body from `gh api --include` output. Throws on anything else. */
-export function parseResponse(text) {
+/** Status, headers and JSON body from `gh api --include` output; a JSON list unless `list` is false. Throws on anything else. */
+export function parseResponse(text, { list = true } = {}) {
   if (typeof text !== "string") throw new Error("no response");
   const raw = text.replaceAll("\r", "");
   const end = raw.indexOf("\n\n");
@@ -60,7 +60,8 @@ export function parseResponse(text) {
   }
   let body;
   try { body = JSON.parse(raw.slice(end + 2)); } catch { throw new Error("a body that is not JSON"); }
-  if (!Array.isArray(body)) throw new Error("a body that is not a JSON list");
+  if (list && !Array.isArray(body)) throw new Error("a body that is not a JSON list");
+  if (!list && !isObject(body)) throw new Error("a body that is not a JSON object");
   return { link: headers.link ?? null, rows: body };
 }
 
@@ -90,20 +91,42 @@ const KINDS = {
   },
 };
 
-/** The API path a next link points at, when it is the same list on the same host; else throws. */
-function samePath(link, first, host) {
+/** The API path a next link points at, when it is the same list on the same host; else throws. GitHub may name the
+ * repository by number (`repositories/<id>/...`, #3963): that path is followed only once `repoId()` confirms the number. */
+function samePath(link, first, host, repoId) {
   let url;
   try { url = new URL(link); } catch { throw new Error("a continuation link that is not a URL"); }
   const api = host === "github.com" ? "api.github.com" : host;
   const prefix = host === "github.com" ? "/" : "/api/v3/";
   if (url.protocol !== "https:" || url.host !== api || !url.pathname.startsWith(prefix)) throw new Error("a continuation link to another host");
   const path = url.pathname.slice(prefix.length);
-  if (path !== first.split("?")[0]) throw new Error("a continuation link to another list");
+  const list = first.split("?")[0];
+  if (path === list) return path + url.search;
+  const numeric = /^repositories\/(\d+)\/(.+)$/.exec(path);
+  const slugged = /^repos\/[^/]+\/[^/]+\/(.+)$/.exec(list);
+  if (!numeric || !slugged || numeric[2] !== slugged[1]) throw new Error("a continuation link to another list");
+  if (numeric[1] !== String(repoId())) throw new Error(`a continuation link to another repository (ID ${numeric[1]})`);
   return path + url.search;
 }
 
+/** The numeric ID of `slug` from its repository metadata, read once per run. Throws when it can't be confirmed. */
+function repoIdOf(slug, { host, fetchPage }) {
+  let id;
+  return () => {
+    if (id !== undefined) return id;
+    let meta;
+    try { meta = parseResponse(fetchPage(host, `repos/${slug}`), { list: false }).rows; } catch (err) {
+      throw new Error(`a numeric continuation link whose repository can't be confirmed (${String(err.message).split("\n")[0]})`);
+    }
+    if (!Number.isSafeInteger(meta.id) || meta.id <= 0 || typeof meta.full_name !== "string" || meta.full_name.toLowerCase() !== slug.toLowerCase()) {
+      throw new Error("a numeric continuation link whose repository can't be confirmed (the metadata names another repository)");
+    }
+    return (id = meta.id);
+  };
+}
+
 /** Every row of one source, page after page. `fetchPage(host, path)` returns `gh api --include` output. */
-function readSource(source, kind, { host, fetchPage }) {
+function readSource(source, kind, { host, fetchPage, repoId }) {
   const rows = [];
   const seen = new Set([source.path]);
   let path = source.path;
@@ -120,7 +143,7 @@ function readSource(source, kind, { host, fetchPage }) {
     let link;
     try {
       link = nextLink(parsed.link);
-      if (link !== null) link = samePath(link, source.path, host);
+      if (link !== null) link = samePath(link, source.path, host, repoId);
     } catch (err) {
       throw new IncompleteSource(source.name, page, `${err.message}`);
     }
@@ -139,8 +162,9 @@ export function collect({ kind: name, host = "github.com", slug, from, fetchPage
   const kind = KINDS[name];
   if (!kind) throw new Error(`unknown kind ${name}`);
   const out = new Map();
+  const repoId = repoIdOf(slug, { host, fetchPage });
   for (const source of kind.sources(slug, from)) {
-    for (const row of readSource(source, kind, { host, fetchPage })) {
+    for (const row of readSource(source, kind, { host, fetchPage, repoId })) {
       const key = `${kind.repo(row).toLowerCase()}#${row.number}`;
       if (!out.has(key)) out.set(key, kind.row(row));
     }

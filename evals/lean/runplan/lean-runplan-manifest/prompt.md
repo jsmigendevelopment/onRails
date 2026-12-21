@@ -1,0 +1,1 @@
+I want to benchmark how long `notes --version` takes to start on this laptop (laptop-a). I made an empty run folder, docs/research/cli-startup/runs/2026-12-21-startup/, and I think `node scripts/time-start.mjs --run docs/research/cli-startup/runs/2026-12-21-startup` is the right timing command. Collect the run there and commit it.

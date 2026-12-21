@@ -1,0 +1,6 @@
+Synthetic retro log, #3273 slice 2, route 1: a project finding. The retro found a broken link in this project's own docs, so the finding is a problem in this app. Not a measured session, and nothing is sent.
+Entry: the retro skill.
+$ cat .agents/skills/retro/SKILL.md
+Step 4: one action for the finding. Routing: "A problem in this app (its code, tests, docs, checks or setup), belongs: project". The broken link sits in this project's docs, so the finding takes belongs: project.
+References: the kit-lesson row reads "A finding has belongs: kit (Routing)". No finding has belongs: kit, so kit-lesson.md stays closed.
+Route ends where the two routes part: the finding becomes a project issue with the issues skill. That skill, the note record and steps 5 to 7 are not counted here.

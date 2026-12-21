@@ -149,3 +149,71 @@ test("AC-3142-5: WHEN a page has an unknown continuation response or an unrecogn
     assert.match(got.err, /^incomplete: pull requests .*, page 1: /, name);
   }
 });
+
+// #3963: GitHub may link page two by the repository's number (repositories/<id>/...). Followed only once the repository
+// lookup (repos/o/r) confirms that number; the cursor and query come through as GitHub sent them.
+const CURSOR = "after=Y3Vyc29yOnYyOpK5MjAyNi0xMS0yOFQxMjowMDowMFrOAA%3D%3D";
+const META = { "repos/o/r": response({ id: 123, full_name: "o/r", node_id: "R_123" }) };
+const numeric = (path, { id = 123, host = "api.github.com", list } = {}) => {
+  const [p, q] = path.split("?");
+  return `https://${host}/repositories/${id}/${list ?? p.replace(/^repos\/o\/r\//, "")}?${q}&${CURSOR}`;
+};
+const asked2 = (path) => `repositories/123/${path.replace(/^repos\/o\/r\//, "")}&${CURSOR}`;
+/** Two pages of `path`: page one links to page two by number (`link` overrides), page two is the last. */
+function twoPages(path, first, second, link = numeric(path)) {
+  return { [path]: response(first, `<${link}>; rel="next"`), [asked2(path)]: response(second) };
+}
+
+test("AC-3963-1: WHEN the verified numeric path names the same list THEN both pages contribute exactly once and the encoded cursor and query parameters are preserved", () => {
+  const prs = collectWith("prs", { ...META, ...twoPages(PULLS, [pr(30), pr(29)], [pr(29), pr(28)]) });
+  assert.equal(prs.code, 0, prs.err);
+  assert.deepEqual(prs.asked, [PULLS, "repos/o/r", asked2(PULLS)]);
+  assert.deepEqual(prs.rows.map((r) => r.number), [30, 29, 28]);
+  assert.match(prs.asked[2], /\?state=all&sort=updated&direction=desc&per_page=100&after=[^&]*%3D%3D$/);
+  const issues = collectWith("issues", { ...META, ...twoPages(SINCE, [issue(40)], [issue(41)]), ...twoPages(HUMAN, [issue(8, { created: OLD, labels: ["needs-human"] })], [issue(9, { created: OLD, labels: ["needs-human"] })]) });
+  assert.equal(issues.code, 0, issues.err);
+  assert.deepEqual(issues.asked, [SINCE, "repos/o/r", asked2(SINCE), HUMAN, asked2(HUMAN)]); // the repository is looked up once
+  assert.deepEqual(issues.rows.map((r) => r.number), [40, 41, 8, 9]);
+  assert.ok(issues.asked[2].includes(`since=${encodeURIComponent("2026-11-28T00:00:00.000Z")}`));
+});
+
+test("AC-3963-2: WHEN the next link changes repository ID, host or list, or the repository identity cannot be confirmed THEN collection exits nonzero without printing partial counts", () => {
+  const { "repos/o/r": _, ...noMeta } = META;
+  const cases = [
+    ["unrelated ID", META, numeric(PULLS, { id: 456 }), /another repository \(ID 456\)/],
+    ["other host", META, numeric(PULLS, { host: "example.com" }), /another host/],
+    ["other list", META, numeric(PULLS, { list: "issues" }), /another list/],
+    ["sub-list", META, numeric(PULLS, { list: "pulls/1/files" }), /another list/],
+    ["failed lookup", noMeta, numeric(PULLS), /can't be confirmed \(gh: HTTP 502\)/],
+    ["lookup not found", { "repos/o/r": "HTTP/2.0 404 Not Found\r\n\r\n{}" }, numeric(PULLS), /can't be confirmed \(HTTP 404\)/],
+    ["lookup names another repository", { "repos/o/r": response({ id: 123, full_name: "o/other" }) }, numeric(PULLS), /can't be confirmed/],
+    ["lookup without an ID", { "repos/o/r": response({ full_name: "o/r" }) }, numeric(PULLS), /can't be confirmed/],
+  ];
+  for (const [name, meta, link, why] of cases) {
+    const got = collectWith("prs", { ...meta, ...twoPages(PULLS, [pr(30)], [pr(29)], link) });
+    assert.equal(got.code, 1, name);
+    assert.equal(got.out, "", `${name}: nothing printed`);
+    assert.match(got.err, /^incomplete: pull requests updated since .*, page 1: /, name);
+    assert.match(got.err, why, name);
+    assert.ok(!got.asked.some((p) => p.startsWith("repositories/")), `${name}: page two never read`);
+  }
+  const issues = collectWith("issues", { ...META, ...pages(SINCE, [[issue(40)]]), ...twoPages(HUMAN, [issue(8)], [issue(9)], numeric(HUMAN, { id: 7 })) });
+  assert.equal(issues.code, 1);
+  assert.equal(issues.out, "");
+  assert.match(issues.err, /^incomplete: open needs-human issues \(repos\/o\/r\/issues\), page 1: a continuation link to another repository/);
+});
+
+test("AC-3963-3: WHEN a slug-based next link is valid or the last page has no next link THEN the existing complete result is unchanged", () => {
+  const rows = Array.from({ length: 200 }, (_, k) => pr(500 - k));
+  const slug = collectWith("prs", pages(PULLS, [rows.slice(0, 100), rows.slice(100)]));
+  assert.equal(slug.code, 0, slug.err);
+  assert.deepEqual(slug.asked, [PULLS, at(PULLS, 2)]); // no repository lookup without a numeric link
+  assert.deepEqual(slug.rows.map((r) => r.number), rows.map((r) => r.number));
+  const last = collectWith("prs", { [PULLS]: response([pr(3), pr(2)]) });
+  assert.equal(last.code, 0, last.err);
+  assert.deepEqual(last.asked, [PULLS]);
+  assert.deepEqual(last.rows.map((r) => r.number), [3, 2]);
+  const loop = collectWith("prs", { ...META, [PULLS]: response([pr(30)], `<${numeric(PULLS)}>; rel="next"`), [asked2(PULLS)]: response([pr(29)], `<${numeric(PULLS)}>; rel="next"`) });
+  assert.equal(loop.code, 1, "a numeric link that repeats is still refused");
+  assert.match(loop.err, /page 2: the next page repeats a page already read/);
+});
