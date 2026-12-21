@@ -1,0 +1,44 @@
+{
+  "issue": "#3302 slice 4",
+  "kind": "replay estimate: synthetic Read calls only, never live evidence or a change to required reads",
+  "task": "A returning coordinator has already loaded the coordinate entry. GitHub's API is rate-limited, but the remote still accepts pushes, and a builder's feat/<n>- branch is already on the remote. No pull request can be opened. What can the loop record locally, and does the pushed branch show that a pull request is open?",
+  "answer": "This is Push, no API (rate-limited), not No remote: builders build and push as usual, but never merge locally and never push main. Every case still holds: review from the diff, checks on the exact reviewed commit in a clean worktree, Checks: pass @ <sha> record lines and insights.mjs write records, the always-stop list and the human gates. Record locally: queue every API-only action (pr-open, comment, label, claim, merge, harvest, land) in <project>-queue.md in the sweep cache, oldest first, and in a cloud session copy it under \"Queued for GitHub\" in docs/state.md; claim, and write the check line, in the issue's file on the claims branch. A pushed branch is not an open pull request: in local mode a builder pushes with no pull request, and opening one is only a queued pr-open line. A branch on the remote counts as a claim when picking, and after the limit each queued line is checked against GitHub (does the pull request exist?) before it is replayed.",
+  "source": ".agents/skills/coordinate/references/local-mode.md",
+  "mirrors": [".agents/skills", ".claude/skills"],
+  "passages": [
+    { "start": "## Every case", "end": "## No remote" },
+    { "start": "## Push, no API", "end": "8. **Another host:**" }
+  ],
+  "decision": "**Never merge locally, and never push main.**",
+  "common": [
+    "**Review from the diff.**",
+    "**Check the exact commit.**",
+    "Rate-limited, the issues are on GitHub: queue the line (step 6).",
+    "The always-stop list applies in every case."
+  ],
+  "record": [
+    "**Queue every API-only action** (open a pull request",
+    "Copy the queue under \"Queued for GitHub\" in `docs/state.md` too.",
+    "on branch `claims`",
+    "Rate-limited, also write it in the issue's file on the `claims` branch"
+  ],
+  "pushedBranch": {
+    "pushes": "Git pushes and pulls work and don't count against GitHub's limit",
+    "noPullRequest": "Local mode: no pull request. Commit on your branch, push it if there's a remote, and report the head commit.",
+    "queued": "pr-open · feat/14-share-link",
+    "claim": "has no `feat/<n>-` branch on the remote",
+    "verify": "check it isn't done already (the pull request exists, the comment is there)"
+  },
+  "unrelated": [
+    "## Pick the case",
+    "| **No remote** |",
+    "**Under 20% left**",
+    "## No remote",
+    "git switch main && git merge --no-ff",
+    "**A remote appears?**",
+    "**Signed in to that tool**",
+    "tea login add",
+    "**Done when**"
+  ],
+  "command": "node scripts/lean/examples/selection-return-push/replay.mjs --json"
+}

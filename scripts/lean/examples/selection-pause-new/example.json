@@ -1,0 +1,35 @@
+{
+  "issue": "#3302 slice 1",
+  "kind": "replay estimate: synthetic Read calls only, never live evidence or a change to required reads",
+  "task": "A returning worker has already loaded the entry. A job is already running, and the person's new message is about starting another one: \"don't start the next run yet\". What happens to the running job, and when would it stop?",
+  "answer": "The running job keeps going: \"don't start\", \"not yet\" and \"just document it\" are about new work only. Say what keeps running and start nothing new. Stop the running job only on a clear stop aimed at that run (\"stop it\", \"cancel the Astra run\"): then stop it now, on any tier, with no question. A \"stop\" inside a not-yet sentence is not clear. If the message could mean stopping a strongest-tier run, touch nothing and ask, recommending that it finish.",
+  "source": ".agents/skills/ask/SKILL.md",
+  "mirrors": [".agents/skills", ".claude/skills"],
+  "passage": {
+    "start": "## A running job",
+    "end": "the next \"## \" heading, trailing blank lines left out"
+  },
+  "decision": "are about new work only. A run already going keeps going.",
+  "contrast": {
+    "pause": "**\"Don't start\", \"not yet\", \"just document it\"**",
+    "stop": "stop it now, on any tier, with no question.",
+    "ambiguous": "A \"stop\" inside a not-yet sentence (\"stop, we're not doing Astra yet\") isn't clear"
+  },
+  "conditions": [
+    "never stop, cancel or restart it on your own call, or because a message might mean stop.",
+    "Say what you will and won't do",
+    "**A clear stop from the person, aimed at that run**",
+    "**Could the message mean stop a strongest-tier run?** Touch nothing.",
+    "**Done when** no strongest-tier run was stopped or restarted without the person's words, and your reply says what keeps running."
+  ],
+  "unrelated": [
+    "## Who you're working with",
+    "## Try before you block",
+    "## A job the owner asks for",
+    "ledger.mjs register",
+    "## Pause and stop",
+    "stop-switch.mjs set",
+    "## The message"
+  ],
+  "command": "node scripts/lean/examples/selection-pause-new/replay.mjs --json"
+}

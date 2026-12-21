@@ -1,0 +1,36 @@
+{
+  "issue": "#3300 slice 1",
+  "kind": "replay estimate: synthetic Read calls only, never live evidence or a change to required reads",
+  "task": "A returning worker has already loaded the build entry. A page shows a healthy notes list beside a details panel whose request failed. What must the failed panel show, how is that different from a panel that loaded but has nothing in it, and what does each panel show while it loads?",
+  "answer": "Each dynamic area gets its own empty, loading and error states, so the notes list stays as it is and only the details panel changes. The failed panel shows the shared ErrorState: an icon, a clear title, the specific message for its error code from error-messages.ts, a next action (retry, go back, or contact us) and a copyable reference ID; never a bare \"Error\" or a raw error.message. An empty detail is not a failure: it shows the shared EmptyState with an illustration or icon, one sentence saying why it's empty and the primary action. While loading, each section shows a skeleton in the real layout's shape, not a spinner.",
+  "source": ".agents/skills/build/references/app-conventions.md",
+  "mirrors": [".agents/skills", ".claude/skills"],
+  "passage": {
+    "start": "## 6. Loading, empty and error states that look finished",
+    "end": "the next \"## \" heading, trailing blank lines left out"
+  },
+  "decision": "Every dynamic area has its empty, loading and error states. All three, every time",
+  "states": {
+    "failed": "**Error** (`ErrorState`)",
+    "empty": "**Empty** (`EmptyState`)",
+    "loading": "**Loading** (a skeleton per section)"
+  },
+  "recovery": "a next action (retry, go back, or contact us)",
+  "conditions": [
+    "the specific message for that error code, from `error-messages.ts`",
+    "the reference ID, small and easy to copy",
+    "one sentence that says why it's empty; the primary action",
+    "the real layout's shape and size",
+    "**A review failure:** a bare \"Error\", a raw `error.message` on screen, a spinner where a skeleton fits",
+    "an empty list with no action is a new user's first screen."
+  ],
+  "unrelated": [
+    "## 5. One error system from day one",
+    "## 7. UI layers inside a module",
+    "## 2. State lives in one right place",
+    "## 15. OpenAPI for every public route",
+    "## 13. Logging",
+    "## What tools enforce"
+  ],
+  "command": "node scripts/lean/examples/selection-ui-states/replay.mjs --json"
+}

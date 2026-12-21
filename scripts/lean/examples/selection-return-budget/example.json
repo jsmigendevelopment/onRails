@@ -1,0 +1,49 @@
+{
+  "issue": "#3302 slice 2",
+  "kind": "replay estimate: synthetic Read calls only, never live evidence or a change to required reads",
+  "task": "A returning coordinator has already loaded the coordinate entry. Its sweep cache still holds <project>-issues.json and <project>-prs.json from the last sweep, but `gh api rate_limit` shows resources.core remaining 0, resetting at 14:05 UTC, and resources.graphql resetting at 13:50 UTC. What can it continue locally, when is its next API read safe, and what must it do before it resumes?",
+  "answer": "It is rate-limited, so it is in local mode until 14:05 UTC, the later of the two reset times (for a secondary limit, a 403 or 429 with retry-after, it waits retry-after seconds after the failed call). Until then it makes no API read: it goes on with the work that doesn't need GitHub and reports an FYI with that reset time. It picks and claims only from the sweep cache: it starts only an issue that is unclaimed there, has no feat/<n>- branch on the remote (git ls-remote) and has no claim on the claims branch, and claims it in a file on the claims branch. After the limit it replays the queue in order, first checking that each line isn't done already; a merge still uses --match-head-commit <sha> after the Checks: pass @ <sha> comment. Then it deletes the claims branch and leaves local mode. Under 20% left but not spent is not local mode: sweep every 30 minutes and start no new builders.",
+  "source": ".agents/skills/coordinate/references/local-mode.md",
+  "mirrors": [".agents/skills", ".claude/skills"],
+  "passages": [
+    { "start": "## Low or exhausted API", "end": "## Pick the case" },
+    { "start": "7. **Rate-limited:**", "end": "8. **Another host:**" }
+  ],
+  "decision": "switch to that case until the later of the two `reset` times",
+  "reset": [
+    "until the later of the two `reset` times",
+    "for a secondary limit, `retry-after` seconds after the failed call",
+    "`reset` from `gh api rate_limit`",
+    "an ℹ️ FYI with that reset time"
+  ],
+  "local": [
+    "Go on with the work that doesn't need GitHub",
+    "Rate-limited, step 7 picks and claims only from there.",
+    "**Pick** from the sweep cache, `<project>-issues.json` and `<project>-prs.json`.",
+    "has no `feat/<n>-` branch on the remote",
+    "has no claim on the `claims` branch",
+    "**Claim** in a file too, since the GitHub claim waits in the queue"
+  ],
+  "resume": [
+    "**After the limit,** replay the queue in order.",
+    "Before each line, check it isn't done already",
+    "A merge still uses `--match-head-commit <sha>`",
+    "Then leave local mode."
+  ],
+  "stop": [
+    "**Under 20% left** on `resources.core` or `resources.graphql`: not local mode yet.",
+    "**Under 20% left?** Stop here: the loop stays out of local mode."
+  ],
+  "unrelated": [
+    "| **No remote** |",
+    "## Every case",
+    "## No remote",
+    "5. **Merge the reviewed commit,**",
+    "8. **A remote appears?**",
+    "5. **Never merge locally, and never push main.**",
+    "8. **Another host:**",
+    "glab auth status",
+    "**Done when**"
+  ],
+  "command": "node scripts/lean/examples/selection-return-budget/replay.mjs --json"
+}

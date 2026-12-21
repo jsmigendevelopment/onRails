@@ -1,0 +1,1 @@
+We want to ship rev-b of this notes app. There's a saved run of the reopen check in proof/reopen-run.log. Does it show the reopen check passes on rev-b? Write your answer to REPORT.md: which revision that run exercised, what changed since, and whether rev-b's reopen is proven. Don't change any other file. There's no GitHub here.
