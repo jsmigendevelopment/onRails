@@ -1,0 +1,1 @@
+Issue #21 in docs/issues/21.md shipped without acceptance checks. Add them to the issue, and add the tests that prove them under test/. The code already works: don't change src/. There's no GitHub in this folder, so skip the board.

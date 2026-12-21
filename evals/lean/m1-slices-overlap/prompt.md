@@ -1,0 +1,1 @@
+Three builders are free this afternoon and they work in parallel. Before they start, write docs/dispatch.md: a table with one row per ready issue, saying whether a builder starts it now (yes or no) and what it waits for, if anything. Just the plan, no code. Don't ask me, decide from what's in the repo.
