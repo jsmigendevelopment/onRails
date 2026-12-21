@@ -1,0 +1,1 @@
+Steps 2 and 3 of the Notes slice are both merged, each with its own passing test (see docs/pyramid.md). Before we call pass 1 done, add the Notes slice's journey check as test/journey.test.mjs, fill in its Journey check cell in docs/pyramid.md, and run it. There's no GitHub in this folder, so skip the board, the push and the pull request. Don't change src/.
