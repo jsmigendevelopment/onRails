@@ -170,3 +170,33 @@ test("AC-2457-4: WHEN the predicate runs with checks off THEN it reads the revie
     assert.doesNotMatch(reasons, /Checks:|check record|build|typecheck/);
   });
 });
+
+test("AC-3619-4: WHEN the current adapter runs in audit mode THEN ordinary decisions remain unchanged and check results cannot introduce a new merge gate", async (t) => {
+  const { forgeDecision } = await import(join(REPO, SCRIPTS, "forge-evidence.mjs"));
+  const APP = "acme/app";
+  const BASE = "b".repeat(40);
+  const input = (reviews, evidence = [], mergeable = true) => ({ version: 1, repository: APP, change: 40, head: SHA, base: BASE, mergeable, reviews, evidence });
+  const ok = { reviewer: "acme", verdict: "approve", revision: SHA };
+  const failing = [{ command: "npm run build", result: "fail", revision: SHA, base: BASE }, { command: "npm run typecheck", result: "skipped", revision: SHA, base: BASE }];
+  const byLogin = (login) => login === "acme";
+  const audit = (i) => forgeDecision(i, { trusted: byLogin, mode: "audit" });
+  const direct = (comments, mergeable = true) => headGate({ pr: 40, sha: SHA, head: SHA, comments, trusted, kit: false, checks: false, mergeable });
+  await t.test("an approval merges in audit mode with no checks, failing checks or skipped checks", () => {
+    assert.deepEqual(audit(input([ok])), { merge: true, codes: [], reasons: [] });
+    assert.deepEqual(audit(input([ok], failing)), { merge: true, codes: [], reasons: [] });
+  });
+  await t.test("the normalized decision matches the predicate run directly on the same review", () => {
+    assert.deepEqual(audit(input([ok])).reasons, direct([approve()]));
+    assert.deepEqual(audit(input([])).reasons, direct([]));
+    assert.deepEqual(audit(input([ok], [], false)).reasons, direct([approve()], false));
+  });
+  await t.test("its reasons never name a check, whatever the evidence says", () => {
+    const reasons = audit(input([{ ...ok, verdict: "request-changes" }], failing, false)).reasons.join("\n");
+    assert.doesNotMatch(reasons, /Checks:|check record|build|typecheck/);
+  });
+  await t.test("gate mode, and any mode it doesn't know, still reads the checks", () => {
+    for (const mode of ["gate", undefined, "AUDIT", "off"]) {
+      assert.equal(forgeDecision(input([ok], failing), { trusted: byLogin, mode }).merge, false, String(mode));
+    }
+  });
+});

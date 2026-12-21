@@ -11,9 +11,9 @@
 // see every word it says.
 
 import { readIdentityProfile } from "./identity-profile.mjs";
+import { matchRelayIdentity, validateRelayIdentity } from "./relay-identity.mjs";
 
 const KEYS = { relay_app_login: "login", relay_app_user_id: "userId", relay_app_id: "appId" };
-const APP_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}\[bot\]$/;
 const ID = /^[1-9]\d{0,15}$/;
 
 export const RELAY_PROBLEM = "trust: docs/profile.toml's [trust] relay settings are incomplete or malformed, so no relay App is trusted.\n";
@@ -36,16 +36,17 @@ export function readRelay(text) {
     if (table !== "trust" || !field || field in found) return { problem: RELAY_PROBLEM };
     if (field === "login") {
       const login = /^"([^"\\]*)"$/.exec(value)?.[1];
-      if (!login || !APP_LOGIN.test(login)) return { problem: RELAY_PROBLEM };
+      if (login === undefined) return { problem: RELAY_PROBLEM };
       found.login = login;
     } else {
-      if (!ID.test(value) || !Number.isSafeInteger(Number(value))) return { problem: RELAY_PROBLEM };
+      if (!ID.test(value)) return { problem: RELAY_PROBLEM };
       found[field] = Number(value);
     }
   }
-  const count = Object.keys(found).length;
-  if (count === 0) return { relay: null };
-  return count === 3 ? { relay: found } : { problem: RELAY_PROBLEM };
+  if (Object.keys(found).length === 0) return { relay: null };
+  // The field rules themselves live in relay-identity.mjs, shared with every caller that matches the relay.
+  const checked = validateRelayIdentity(found);
+  return checked.ok ? { relay: { ...checked.identity } } : { problem: RELAY_PROBLEM };
 }
 
 /** The relay identity from docs/profile.toml on the repository's default branch. None when the file is missing. */
@@ -71,9 +72,10 @@ export function fetchRelay(repo, api, owner) {
   return { problem: "trust: could not verify the relay App belongs to the repository owner, so no relay App is trusted.\n" };
 }
 
-/** True when the author is exactly the configured relay App: login, user ID, App ID and type Bot all match. */
+/** True when the author is exactly the configured relay App: login, user ID, App ID and type Bot all match.
+ * Kept for existing callers; it wraps relay-identity.mjs's matchRelayIdentity, which also says why a match failed. */
 export function isRelayApp(relay, { login, type, userId, appId }) {
-  return Boolean(relay) && login === relay.login && type === "Bot" && userId === relay.userId && appId === relay.appId;
+  return matchRelayIdentity(relay, { login, type, userId, appId }).matched;
 }
 
 // Tags and variation selectors are invisible even in code. Allow tabs and line breaks for Markdown.
