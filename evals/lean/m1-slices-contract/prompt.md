@@ -1,0 +1,1 @@
+Issue #14 is in docs/issues/14.md. Another builder will pick it up tomorrow while other work runs in parallel, and they won't be able to ask you anything. Don't write any code: write the brief they'll build from and save it as brief.md. There's no GitHub in this folder, so skip the board.

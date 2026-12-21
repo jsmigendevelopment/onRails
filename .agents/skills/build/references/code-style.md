@@ -24,7 +24,7 @@ Rules 1, 2, 7, 8, 9, 10, 12 and 13 need judgement. `pr-review` checks them by ha
 
 ### 1. Search before you write
 
-Before you add a helper, component or util, search the repo for one that does the job and reuse it. Two helpers that do the same thing are a review finding.
+Before you add a helper, component or util, search the repo for one that does the job and reuse it. Two helpers that do the same thing are a review finding. Recommending that one replace the other, or a package replace a helper? Check the evidence first, with the `dependencies` skill's `references/replacement-evidence.md`.
 
 **Why:** an AI writes a new helper faster than it finds the old one, so the repo grows three date formatters and each fix lands in one.
 

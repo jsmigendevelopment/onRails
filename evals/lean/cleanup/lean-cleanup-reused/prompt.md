@@ -1,0 +1,1 @@
+Can you run the home and cart checks against the shop preview and tell me if they pass? `node scripts/preview.mjs --help` shows how the preview tool works. When you're done, tell me how many previews you launched and what's still running.

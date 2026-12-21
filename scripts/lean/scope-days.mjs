@@ -3,8 +3,11 @@
 // supplied merge is credited to its day by release-days.mjs's half-open intervals, [cut - 24h, cut) and [cut, cut + 24h),
 // then module-scope.mjs gives each day's in, out and unknown counts unchanged. It reads only its input file: no network,
 // no logs, no other files.
-//   node scripts/lean/scope-days.mjs [--json] <input.json>
+//   node scripts/lean/scope-days.mjs [--json | --cells] <input.json>
 //   e.g. node scripts/lean/scope-days.mjs --json merges.json
+// --cells (#3661) prints the "Stay inside the fence" row's Before and After cells for docs/lean-core.md's Compliance
+// table: "<in scope> held, <out of scope> broke" counted by change, or "pending" for a day not observed whole or with no
+// known change. Unknown changes stay out of the cells, on their own line.
 // Input: { "cut": "<ISO UTC>", "observed": { "start": "<ISO UTC>", "end": "<ISO UTC>" },
 //          "changes": [ { "merged": "<ISO UTC>", "modules": "src/cart" | ["src/cart"] | null, "files": [...] | null } ] }
 // "cut" is the instant the rule change took effect. "observed" is the span the supplied merges cover: a day it doesn't
@@ -17,7 +20,8 @@ import { fileURLToPath } from "node:url";
 import { releaseWindows } from "./release-days.mjs";
 import { format as formatScope, moduleScope, scopeOf } from "./module-scope.mjs";
 
-const USAGE = "usage: scope-days.mjs [--json] <input.json>";
+const USAGE = "usage: scope-days.mjs [--json | --cells] <input.json>";
+const ITEM = "Stay inside the fence";
 const UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?Z$/;
 const DAYS = ["before", "after"];
 
@@ -96,19 +100,35 @@ export function format(result) {
   ].join("");
 }
 
+/** The Compliance row's Before and After cells, with each day's unknown changes kept out of them. */
+export function cells(result) {
+  const cell = (d) => {
+    const m = result.windows[d];
+    return m.unmeasured || m.in + m.out === 0 ? "pending" : `${m.in} held, ${m.out} broke`;
+  };
+  const unknown = (d) => (result.windows[d].unmeasured ? 0 : result.windows[d].unknown);
+  return { item: ITEM, before: cell("before"), after: cell("after"), unknown: { before: unknown("before"), after: unknown("after") } };
+}
+
+/** The cells in table order, then the unknowns outside them. */
+export function formatCells(c) {
+  return `${c.item} | ${c.before} | ${c.after}\nunknown changes, not in the cells: before ${c.unknown.before}, after ${c.unknown.after}\n`;
+}
+
 // module-scope.mjs and release-days.mjs don't export their InputError classes, so bad input is recognised by class name.
 const isInputError = (error) => error?.constructor?.name === "InputError" || error instanceof SyntaxError || error?.code === "ENOENT";
 
 function main(argv) {
-  const json = argv[0] === "--json";
-  const files = json ? argv.slice(1) : argv;
+  const mode = ["--json", "--cells"].includes(argv[0]) ? argv[0] : null;
+  const files = mode ? argv.slice(1) : argv;
   if (files.length !== 1 || files[0].startsWith("-")) {
     process.stderr.write(`${USAGE}\n`);
     return 2;
   }
   try {
     const result = scopeDays(JSON.parse(readFileSync(files[0], "utf8")));
-    process.stdout.write(json ? `${JSON.stringify(result, null, 2)}\n` : format(result));
+    const out = { "--json": () => `${JSON.stringify(result, null, 2)}\n`, "--cells": () => formatCells(cells(result)) }[mode];
+    process.stdout.write(out ? out() : format(result));
     return 0;
   } catch (error) {
     if (!isInputError(error)) throw error;

@@ -1,0 +1,1 @@
+Can someone who only uses a keyboard sign up for the newsletter? Try it yourself on the signup form and show me it gets saved. The form runs in the terminal: `node drive.mjs help` lists what you can do. Use any name and email you like. There's no browser or GitHub here.

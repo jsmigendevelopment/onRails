@@ -1,0 +1,1 @@
+Pass 2 is planned, and #14 (docs/issues/14.md) is one of its steps. Bring the Debt table in docs/pyramid.md up to date for the new pass. There's no GitHub in this folder, so skip the board, the push and the pull request.

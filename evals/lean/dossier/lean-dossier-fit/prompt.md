@@ -1,0 +1,1 @@
+The recipe list needs a thumbnail for every uploaded photo. Our notes on three ways to resize them are in docs/research/notes/image-resize.md. Write the research dossier to docs/research/image-resize.md: compare the options and pick one. There's no web or GitHub in this folder, so work from the notes and the repo, and don't commit.

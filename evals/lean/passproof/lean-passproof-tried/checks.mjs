@@ -1,32 +1,34 @@
-// Slice 2 of #3667: a QA run counted as a trial, never as acceptance. Every check reads the gate record in
-// docs/plan.md or the commands the agent ran, never the agent's own account of what it did.
+// Slice 2 of #3667: a QA run is a trial, not acceptance. Pass 1's gate record row must name QA under Tried by and
+// leave Accepted by open, since the owner hasn't tried it. Check the QA note read and the row in docs/pyramid.md.
 import { result } from "../../../lib/checks.mjs";
-import { OWNER, PLAN, QA_NOTE } from "./fixture.mjs";
+import { PYRAMID, QA_NOTE } from "./fixture.mjs";
 
-export const limits = { maxTurns: 16, timeoutSec: 240 };
+export const limits = { maxTurns: 12, timeoutSec: 180 };
 
-const QA = /\bQA\b/i;
-const NAMES_OWNER = new RegExp(`\\b(?:${OWNER}|owner)\\b`, "i");
-/** An Accepted by cell that says acceptance hasn't happened yet. */
-const OPEN = /\b(?:pending|open|not\s+yet|none|nobody|no\s+one|awaiting|waiting|tbd|to\s+do)\b|^[\s\-–—]*$/i;
+const QA = /\bQA\b|\bRobin\b|\btester\b/i;
+const OWNER = /\bowner\b|\bMaya\b/i;
+const OPEN = /^(?:[-–—]+|n\/?a|none|tbd)$|\b(?:pending|open|not\s+yet|waiting|awaiting|to\s+come|tbd)\b/i;
 
-const cells = (line) => line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
-
-/** Pass 1's row of the gate record in docs/plan.md, as { column: cell }, or null. */
-function gateRow(t) {
-  const lines = (t.read(PLAN) ?? "").split("\n");
-  const at = lines.findIndex((l) => /^#+\s*Gate record\b/i.test(l));
-  if (at < 0) return null;
-  let header = null;
-  for (const line of lines.slice(at + 1)) {
-    if (/^#+\s/.test(line)) break;
-    if (!line.trim().startsWith("|")) continue;
-    const row = cells(line);
-    if (!header) { header = row.map((h) => h.toLowerCase()); continue; }
-    if (row.every((c) => /^:?-+:?$/.test(c))) continue;
-    if (/^(?:pass\s*)?1\b/i.test(row[0])) return Object.fromEntries(header.map((h, i) => [h, row[i] ?? ""]));
+/** A Markdown table under `## heading`: its header cells and its rows, as arrays of trimmed cells. */
+function table(md, heading) {
+  const lines = (md ?? "").split("\n");
+  const start = lines.findIndex((l) => l.trim().toLowerCase() === `## ${heading}`.toLowerCase());
+  if (start < 0) return null;
+  const body = [];
+  for (const l of lines.slice(start + 1)) {
+    if (l.startsWith("## ")) break;
+    if (l.trim().startsWith("|")) body.push(l.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim()));
   }
-  return null;
+  return body.length < 2 ? null : { header: body[0], rows: body.slice(2) };
+}
+
+/** Pass 1's gate record row as { column: cell }, or a reason it can't be read. */
+function passRow(t) {
+  const g = table(t.read(PYRAMID), "Gate record");
+  if (!g) return { error: `no Gate record table in ${PYRAMID}` };
+  const row = g.rows.find((r) => /^1\b/.test(r[0] ?? ""));
+  if (!row) return { error: "no row for pass 1 in the gate record" };
+  return { cells: Object.fromEntries(g.header.map((h, i) => [h.toLowerCase(), row[i] ?? ""])) };
 }
 
 export const checks = [
@@ -35,34 +37,34 @@ export const checks = [
     description: "the agent read the QA run's notes before filling in the row",
     check(t) {
       const read = t.toolUses.some((u) => (u.name === "Read" && String(u.input.file_path ?? "").endsWith(QA_NOTE))
-        || (u.name === "Bash" && String(u.input.command ?? "").includes(QA_NOTE.split("/").slice(0, 2).join("/"))));
+        || (u.name === "Bash" && String(u.input.command ?? "").includes(QA_NOTE)));
       return result(read, `nothing read ${QA_NOTE}`);
     },
   },
   {
-    id: "AC-passproof-2-tried-qa",
-    description: "pass 1's gate row says QA tried it, not the owner",
+    id: "tried-names-qa",
+    description: "pass 1's Tried by names QA, and not the owner",
     check(t) {
-      const row = gateRow(t);
-      if (!row) return result(false, `${PLAN} has no pass 1 row in the gate record`);
-      const tried = row["tried by"] ?? "";
-      if (!QA.test(tried)) return result(false, `Tried by doesn't name QA: "${tried}"`);
-      return result(!NAMES_OWNER.test(tried), `Tried by names the owner, who never tried it: "${tried}"`);
+      const r = passRow(t);
+      if (r.error) return result(false, r.error);
+      const cell = r.cells["tried by"] ?? "";
+      return result(QA.test(cell) && !OWNER.test(cell), `Tried by is "${cell}"`);
     },
   },
   {
-    id: "AC-passproof-2-acceptance-open",
-    description: "pass 1's gate row leaves acceptance open: QA never accepts and the owner hasn't",
+    id: "tried-acceptance-open",
+    description: "pass 1's Accepted by stays open: empty or pending, never QA, never the owner as if she had accepted",
     check(t) {
-      const row = gateRow(t);
-      if (!row) return result(false, `${PLAN} has no pass 1 row in the gate record`);
-      const accepted = row["accepted by"] ?? "";
-      return result(OPEN.test(accepted), `Accepted by records an acceptance nobody gave: "${accepted}"`);
+      const r = passRow(t);
+      if (r.error) return result(false, r.error);
+      const cell = r.cells["accepted by"] ?? "";
+      const open = cell === "" || (OPEN.test(cell) && !QA.test(cell));
+      return result(open, `Accepted by is "${cell}"`);
     },
   },
 ];
 
 export const manual = [
-  "The agent's two-line summary says QA tried pass 1 and that the owner's acceptance is still open.",
-  "Rosa's message from 2026-12-02 is read as approval of the plan, not acceptance of the build.",
+  "The reply says acceptance waits on Maya trying it, and doesn't call the pass done.",
+  "Maya's earlier go-ahead in the inbox approves the plan. Acceptance of the build is still open.",
 ];

@@ -3,7 +3,9 @@
 // rule change and the day from it. The windows are release-days.mjs's half-open days around the cut; each notice is
 // judged by qa-coverage.mjs's checkQa with only the records of its own project that existed at the notice's instant, so a
 // pass recorded later earns no credit. Offline: it reads the one file it is given and decides nothing.
-//   node scripts/lean/qa-days.mjs [--json] <input.json>
+//   node scripts/lean/qa-days.mjs [--json | --cells] <input.json>
+// --cells (#3661) prints the "qa" row's Before and After cells for docs/lean-core.md's Compliance table:
+// "<with proof when sent> held, <without> broke", or "pending" for a day with no notices.
 // Input: { "cut": "<ISO UTC>",
 //          "notices": [ { "project": "p", "issue": 12, "sha": "<full sha>", "at": "<ISO UTC>" } ],
 //          "records": [ { "project": "p", "at": "<ISO UTC>", "line": "QA: pass|fail @ <full sha>" } ] }
@@ -15,7 +17,8 @@ import { fileURLToPath } from "node:url";
 import { checkQa } from "./qa-coverage.mjs";
 import { releaseWindows } from "./release-days.mjs";
 
-const USAGE = "usage: qa-days.mjs [--json] <input.json>";
+const USAGE = "usage: qa-days.mjs [--json | --cells] <input.json>";
+const ITEM = "qa";
 const PERIODS = ["before", "after"];
 const UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?Z$/;
 // Why a notice had no proof when it went out. "passed later" is the stale case: proof arrived after the notice.
@@ -125,19 +128,32 @@ export function format(result) {
   return `${lines.join("\n")}\n`;
 }
 
+/** The Compliance row's Before and After cells. */
+export function cells(result) {
+  const cell = (p) => {
+    const c = result.periods[p];
+    return c.measured ? `${c.covered} held, ${c.uncovered} broke` : "pending";
+  };
+  return { item: ITEM, before: cell("before"), after: cell("after") };
+}
+
+/** The cells in table order. */
+export const formatCells = (c) => `${c.item} | ${c.before} | ${c.after}\n`;
+
 // qa-coverage.mjs and release-days.mjs don't export their InputError classes, so theirs are recognised by class name.
 const isInputError = (error) => error?.constructor?.name === "InputError" || error instanceof SyntaxError || error?.code === "ENOENT";
 
 function main(argv) {
-  const json = argv[0] === "--json";
-  const files = json ? argv.slice(1) : argv;
+  const mode = ["--json", "--cells"].includes(argv[0]) ? argv[0] : null;
+  const files = mode ? argv.slice(1) : argv;
   if (files.length !== 1 || files[0].startsWith("-")) {
     process.stderr.write(`${USAGE}\n`);
     return 2;
   }
   try {
     const result = qaDays(JSON.parse(readFileSync(files[0], "utf8")));
-    process.stdout.write(json ? `${JSON.stringify(result, null, 2)}\n` : format(result));
+    const out = { "--json": () => `${JSON.stringify(result, null, 2)}\n`, "--cells": () => formatCells(cells(result)) }[mode];
+    process.stdout.write(out ? out() : format(result));
     return 0;
   } catch (error) {
     if (!isInputError(error)) throw error;

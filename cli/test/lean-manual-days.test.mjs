@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
-import { manualDays } from "../../scripts/lean/manual-days.mjs";
+import { cells, manualDays } from "../../scripts/lean/manual-days.mjs";
 import { put, safeEnv, tmp } from "./helpers.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/lean/manual-days.mjs", import.meta.url));
@@ -78,4 +78,57 @@ test("bad input exits 2 with a field path, never a value", () => {
   assert.match(run({ cut: CUT }).stderr, /reports: expected a list/);
   assert.equal(run("{not json").status, 2);
   assert.equal(spawnSync(process.execPath, [SCRIPT], { encoding: "utf8", env: safeEnv() }).status, 2);
+});
+
+test("AC-201221-3: two complete reports (one pass, one fail) and a bare page-load claim show 2 held, 1 broke; the failure stays a failure; a day without reports stays pending", () => {
+  const input = {
+    cut: CUT,
+    reports: [
+      report("2026-12-10T13:00:00Z", table("pass", "pass")),
+      report("2026-12-10T14:00:00Z", table("pass", "fail")),
+      report("2026-12-10T15:00:00Z", CLAIM),
+    ],
+  };
+  const json = run(input, "--json");
+  assert.equal(json.status, 0, json.stderr);
+  const counts = JSON.parse(json.stdout).periods;
+  assert.deepEqual(counts.before, { measured: false });
+  assert.deepEqual(counts.after, { measured: true, reports: 3, runs: 2, noRun: 1, pass: 1, fail: 1, unknown: 0 });
+  const after = counts.after;
+  // The cells come from the same counts as --json: documented runs held, undocumented claims broke.
+  assert.deepEqual(cells(manualDays(input)), [
+    { item: "test-by-hand-as-the-user: documentation", before: "pending", after: `${after.runs} held, ${after.noRun} broke` },
+    {
+      item: "test-by-hand-as-the-user: run results (not compliance)",
+      before: "pending",
+      after: `${after.pass} pass, ${after.fail} fail, ${after.unknown} unknown`,
+    },
+  ]);
+  const out = run(input, "--cells");
+  assert.equal(out.status, 0, out.stderr);
+  // Table order: item, Before, After.
+  assert.match(out.stdout, /^\| Item \| Before \| After \|$/m);
+  assert.match(out.stdout, /^\| test-by-hand-as-the-user: documentation \| pending \| 2 held, 1 broke \|$/m);
+  // The failed run is shown as a failure on its own row, never as a broken rule or a pass.
+  assert.match(out.stdout, /^\| test-by-hand-as-the-user: run results \(not compliance\) \| pending \| 1 pass, 1 fail, 0 unknown \|$/m);
+  assert.match(out.stdout, /^outside both days: 0$/m);
+  assert.doesNotMatch(out.stdout, /page loaded|case 0|shown/);
+});
+
+test("--cells: a day of claims only is all broke with no documented runs; a run with an unknown result still held", () => {
+  const r = manualDays({
+    cut: CUT,
+    reports: [report("2026-12-10T09:00:00Z", CLAIM), report("2026-12-10T15:00:00Z", table("maybe"))],
+  });
+  assert.deepEqual(
+    cells(r).map((c) => [c.before, c.after]),
+    [
+      ["0 held, 1 broke", "1 held, 0 broke"],
+      ["no documented runs", "0 pass, 0 fail, 1 unknown"],
+    ],
+  );
+  const none = run({ cut: CUT, reports: [] }, "--cells");
+  assert.equal(none.status, 0, none.stderr);
+  assert.match(none.stdout, /^\| test-by-hand-as-the-user: documentation \| pending \| pending \|$/m);
+  assert.equal(run({ cut: CUT, reports: [] }, "--cells", "--json").status, 2);
 });
