@@ -1,0 +1,1 @@
+Both steps of pass 1 are merged (see docs/plan.md). Fill in pass 1's row in the gate record in docs/plan.md from what's in this folder, then tell me in two lines what the row says. There's no GitHub in this folder. The shell here runs one plain command at a time (git, node, ls, cat, mkdir or grep; no echo, no && or ;).
