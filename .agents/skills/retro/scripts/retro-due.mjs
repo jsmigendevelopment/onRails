@@ -6,6 +6,9 @@
 //   node retro-due.mjs sweep --prs <prs.json> --ledger <ledger.json>
 //                                the same, but not due while a trusted retro pull request is open, a retro runs in
 //                                the ledger, today's retro is on main, or nothing merged since the last one
+//                                It also logs the window in the clone's private record (retro-window.mjs, #3632): due,
+//                                skipped with its reason, a retro in flight as started, an open retro pull request as
+//                                finished, and a landing on origin/main. Its line and exit code stay the same either way.
 //   node retro-due.mjs age       Last retro: <date> (<n> days ago), or Last retro: none yet
 //   node retro-due.mjs since     the time of the last retro, or of the first commit when there is none
 // Every mode takes --dir <repo> (default: here) and --now <ISO time> (for tests).
@@ -13,6 +16,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { checkoutTrust, trustedAuthor } from "../../ask/scripts/github-records.mjs";
 import { gitTrackingTip, readList } from "./retro-sources.mjs";
+import { landings, projectOf, readEvents, recordEvents, stamp } from "./retro-window.mjs";
 
 const DAY = 24 * 3600e3;
 const MERGES = 5;
@@ -109,20 +113,44 @@ function readLedger(file) {
   return rows;
 }
 
-/** The sweep's guard: one retro at a time, at most one a day, and none for a window with no merges. */
+// A retro's own window, from the sweep brief's words: `retro --since <time>` (ledger) or `Retro: run since <time>` (title).
+const SINCE = /^(?:retro --since|Retro: [a-z0-9-]+ since) (\d{4}-\d{2}-\d{2}T[\d:.]+Z)(?!\S)/;
+
+/**
+ * The sweep's guard: one retro at a time, at most one a day, and none for a window with no merges. Returns
+ * [line, exit code, events]: the window events the sweep saw, for the private record (#3632).
+ */
 export function sweepGuard(found, now, { dir, prs, ledger }) {
   const [line, code] = due(found, now);
-  if (code !== 0) return [line, code];
+  if (code !== 0) return [line, code, []];
   const trust = checkoutTrust(dir);
-  const open = readList(prs).find((pr) => (String(pr.headRefName ?? pr.head?.ref ?? "").startsWith("retro/") ||
+  const retroPrs = readList(prs).filter((pr) => (String(pr.headRefName ?? pr.head?.ref ?? "").startsWith("retro/") ||
     String(pr.title ?? "").startsWith("Retro:")) && trustedAuthor(pr, trust));
-  const running = readLedger(ledger).some((row) => /^retro\b/.test(String(row.job ?? "")));
+  const open = retroPrs[0];
+  const runs = readLedger(ledger).filter((row) => /^retro\b/.test(String(row.job ?? "")));
   const { retro } = found;
-  if (retro?.date === iso(now).slice(0, 10)) return ["not due (today's retro is on main)", 1];
-  if (open) return [`not due (retro pull request #${Number.isSafeInteger(open.number) ? open.number : "?"} is open)`, 1];
-  if (running) return ["not due (a retro is in flight in the ledger)", 1];
-  if (retro && retro.merges === 0) return ["not due (no merges since the last retro)", 1];
-  return [line, code];
+  const base = { project: projectOf(dir), window: iso(found.since), at: iso(now) };
+  const seen = [
+    ...runs.map((row) => ({ ...base, window: SINCE.exec(String(row.job))?.[1], phase: "started", at: stamp(row.launched) || base.at })),
+    ...retroPrs.map((pr) => ({ ...base, window: SINCE.exec(String(pr.title ?? ""))?.[1], phase: "finished", branch: pr.headRefName ?? pr.head?.ref })),
+  ].filter((e) => e.window);
+  const skip = (text, reason) => [text, 1, [...seen, { ...base, phase: "skipped", reason }]];
+  if (retro?.date === iso(now).slice(0, 10)) return skip("not due (today's retro is on main)", "today's retro is on main");
+  if (open) return skip(`not due (retro pull request #${Number.isSafeInteger(open.number) ? open.number : "?"} is open)`, "retro pull request open");
+  if (runs.length) return skip("not due (a retro is in flight in the ledger)", "retro in flight");
+  if (retro && retro.merges === 0) return skip("not due (no merges since the last retro)", "no merges since");
+  return [line, code, [...seen, { ...base, phase: "due" }]];
+}
+
+/** Logs the sweep's events and any landing; a write that fails warns on stderr and leaves the sweep's answer as it was. */
+function logWindow(dir, events) {
+  try {
+    recordEvents(dir, events);
+    const found = landings(dir, readEvents(dir).events);
+    if (found.length) recordEvents(dir, found);
+  } catch (err) {
+    console.error(`retro-due: window not logged (${String(err.message).split("\n")[0]})`);
+  }
 }
 
 function parse(argv) {
@@ -148,7 +176,10 @@ function main() {
     return [retro ? `Last retro: ${retro.date} (${Math.floor((opts.now - retro.ms) / DAY)} days ago)` : "Last retro: none yet", 0];
   }
   if (opts.mode === "since") return [iso(found.since), 0];
-  return opts.mode === "sweep" ? sweepGuard(found, opts.now, opts) : due(found, opts.now);
+  if (opts.mode !== "sweep") return due(found, opts.now);
+  const [line, code, events] = sweepGuard(found, opts.now, opts);
+  logWindow(opts.dir, events);
+  return [line, code];
 }
 
 try {

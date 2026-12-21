@@ -7,8 +7,9 @@
 //   node retro-collect.mjs --kind prs --since <start> > <tmp>/prs.raw.json && node .agents/skills/ask/scripts/edit-data.mjs < <tmp>/prs.raw.json > <tmp>/prs.json
 //   node retro-collect.mjs --kind issues --since <start> > <tmp>/issues.raw.json && node .agents/skills/ask/scripts/edit-data.mjs < <tmp>/issues.raw.json > <tmp>/issues.json
 // (retro-collect.mjs reads every page and exits 1 on an incomplete source, so these lists are never cut at a row count.)
+// A source it could not finish is passed as --incomplete prs|issues (#3632): the coverage line then says incomplete.
 //   node retro-gather.mjs --scope <name> [--since 4h|2d|1w|today|week|<ISO time>] [--until <ISO time>] [--prs <file>]
-//        [--issues <file>] [--transcript <file.jsonl> [--owners-out <file>]] [--dir <repo>] [--now <ISO time>] [--fetch-failed] [--json]
+//        [--issues <file>] [--incomplete prs|issues]... [--transcript <file.jsonl> [--owners-out <file>]] [--dir <repo>] [--now <ISO time>] [--fetch-failed] [--json]
 // Nothing to report (no merge, pull request, commit, record, needs-human item or owner message in the window): it prints
 // "nothing to retro" and exits 0, so a timer starts no model. Exit 2: a bad argument or file.
 // --since defaults to 7d, or to a transcript's first time. --owners-out saves the owner's messages once, to search.
@@ -17,10 +18,11 @@ import { realpathSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { minutes } from "./insights-record.mjs";
+import { SOURCES } from "./retro-window.mjs";
 import { flat, gitBehind, gitCommits, gitTrackingTip, inWindow, outcome, previousRetro, readInsights, readList, readTranscript, refLabel, refState, retroActions } from "./retro-sources.mjs";
 
 const HOUR = 36e5;
-const USAGE = "usage: retro-gather.mjs --scope <name> [--since 4h|2d|1w|today|week|<ISO time>] [--until <ISO time>] [--prs <file>] [--issues <file>] [--transcript <file>] [--owners-out <file>] [--dir <repo>] [--now <ISO time>] [--fetch-failed] [--json]";
+const USAGE = "usage: retro-gather.mjs --scope <name> [--since 4h|2d|1w|today|week|<ISO time>] [--until <ISO time>] [--prs <file>] [--issues <file>] [--incomplete prs|issues] [--transcript <file>] [--owners-out <file>] [--dir <repo>] [--now <ISO time>] [--fetch-failed] [--json]";
 const round = (n) => Math.round(n * 10) / 10;
 const median = (xs) => {
   if (!xs.length) return null;
@@ -99,6 +101,18 @@ function previous(prev, issues) {
   return { file: prev.file, actions: prev.actions.map((a) => ({ ...a, issues: a.refs.map((r) => ({ ref: refLabel(r), number: typeof r === "number" ? r : null, state: refState(r, state) })) })) };
 }
 
+/**
+ * The window's evidence coverage (#3632): merged pull requests are the eligible changes, those with a review record are
+ * the inspected ones, counted apart. Full only when both lists were read whole and every eligible change was inspected.
+ */
+export function coverage(merged, notInspected, read, incomplete = []) {
+  const eligible = merged.length;
+  const inspected = eligible - notInspected;
+  const unread = SOURCES.filter((s) => !read[s] && !incomplete.includes(s));
+  const status = incomplete.length || unread.length ? "incomplete" : inspected < eligible ? "partial" : "full";
+  return { eligible, inspected, status, incomplete: [...incomplete].sort(), unread };
+}
+
 /** Everything the scope holds, as data. `opts`: scope, window { from, to }, dir, prs, issues, transcript, now. */
 export function gather(opts) {
   const { window: w, dir } = opts;
@@ -130,6 +144,7 @@ export function gather(opts) {
   const data = {
     scope: opts.scope, from: new Date(w.from).toISOString(), to: new Date(w.to).toISOString(), read: { prs: opts.prs != null, issues: opts.issues != null },
     commits, behind, recordsNotLanded, warnings, pulls: prs,
+    coverage: coverage(prs.merged, recordsNotLanded, { prs: opts.prs != null, issues: opts.issues != null }, opts.incomplete ?? []),
     insights: recordCounts, skippedFiles: insights.skipped, unsafeEntries: insights.unsafe + earlier.unsafe,
     needsHuman: needsHuman(read(opts.issues ?? []), w),
     transcript: opts.transcript ? { turns: opts.transcript.turns, owner: opts.transcript.owner.length, toolCalls: opts.transcript.toolCalls } : null,
@@ -161,6 +176,7 @@ export function render(d) {
   }
   out.push(`insights records: ${i.records} · jobs ended: ${i.jobs.ended}${i.jobs.ended ? ` (${Object.entries(i.jobs.byJob).map(([k, n]) => `${k} ${n}`).join(", ")})` : ""}, ${i.jobs.timed} timed, ${i.jobs.minutes} min in total [docs/insights]`);
   out.push(`reviews: ${i.reviews.total} (${i.reviews.pass} pass, ${i.reviews.changes} changes) [docs/insights]`);
+  out.push(coverageLine(d.coverage));
   if (d.recordsNotLanded) out.push(`records not landed: ${d.recordsNotLanded} PRs`);
   out.push(...few(i.reviews.items, (r) => `  ${pr(r.pr)} round ${r.round}, ${r.must} must-fix [${r.file}]`));
   out.push(`send-backs: ${i.sendBacks.length}${i.sendBacks.length ? ` (${Object.entries(tally(i.sendBacks, (s) => s.reason)).map(([k, n]) => `${k} ${n}`).join(", ")})` : ""}`);
@@ -181,6 +197,11 @@ export function render(d) {
   return out.join("\n") + "\n";
 }
 
+function coverageLine(c) {
+  const why = [...c.incomplete.map((s) => `${s} source incomplete`), ...c.unread.map((s) => `${s} not read`)];
+  return `coverage: ${c.inspected} of ${c.eligible} eligible changes inspected · ${c.status}${why.length ? ` (${why.join(", ")})` : ""} [prs file, docs/insights]`;
+}
+
 function previousLine(prev) {
   if (!prev) return "previous retro: none";
   const rows = prev.actions.map((a) => `  ${a.action || a.finding} · owner ${a.owner} · check: ${a.check} · ${a.issues.length ? a.issues.map((x) => `${x.ref} ${x.state}`).join(", ") : "no issue named"}`);
@@ -193,6 +214,7 @@ function parseArgs(argv) {
     const a = argv[k];
     if (a === "--json") opts.json = true;
     else if (a === "--fetch-failed") opts.fetchFailed = true;
+    else if (a === "--incomplete" && SOURCES.includes(argv[k + 1])) opts.incomplete = [...new Set([...(opts.incomplete ?? []), argv[++k]])];
     else if (["--scope", "--since", "--until", "--prs", "--issues", "--transcript", "--owners-out", "--dir", "--now"].includes(a) && argv[k + 1] !== undefined) opts[a.slice(2)] = argv[++k];
     else return null;
   }
@@ -215,7 +237,7 @@ export function main(argv) {
     const to = opts.until !== undefined ? parseIso(opts.until) : (transcript?.last ? Math.max(now, Date.parse(transcript.last)) : now);
     if (![now, from, to].every(Number.isFinite) || from >= to) return process.stderr.write(`${USAGE}\n(the times must be full ISO times, like 2026-11-28 or 2026-11-28T12:00:00Z, and --since before --until)\n`), 2;
     if (transcript && opts["owners-out"]) writeFileSync(opts["owners-out"], transcript.owner.map((m, n) => `## ${n + 1}\n${m}\n`).join("\n"));
-    const data = gather({ scope: opts.scope, window: { from, to }, dir: resolve(opts.dir ?? "."), now, transcript, fetchFailed: opts.fetchFailed,
+    const data = gather({ scope: opts.scope, window: { from, to }, dir: resolve(opts.dir ?? "."), now, transcript, fetchFailed: opts.fetchFailed, incomplete: opts.incomplete,
       prs: opts.prs ? readList(opts.prs) : null, issues: opts.issues ? readList(opts.issues) : null });
     if (!opts.json) {
       for (const warning of data.warnings) process.stderr.write(warning + "\n");
