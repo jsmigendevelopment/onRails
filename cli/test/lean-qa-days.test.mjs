@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
-import { qaDays } from "../../scripts/lean/qa-days.mjs";
+import { cells, qaDays } from "../../scripts/lean/qa-days.mjs";
+import { resultEnforcement } from "../../scripts/lean/result-enforcement.mjs";
 import { put, safeEnv, tmp } from "./helpers.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/lean/qa-days.mjs", import.meta.url));
@@ -98,4 +99,50 @@ test("bad input exits 2 with a field path, never a value", () => {
   assert.match(run({ cut: CUT, notices: [], records: [{ project: "x", at: CUT, line: "QA: ok" }] }).stderr, /qa\.records\[0\]/);
   assert.equal(run("{not json").status, 2);
   assert.equal(spawnSync(process.execPath, [SCRIPT], { encoding: "utf8", env: safeEnv() }).status, 2);
+});
+
+// #3661 slice 3: the Compliance cells. The day before: one notice goes out after its pass, a second before a pass that
+// arrives later the same day. The day from the cut has no notices. Fixtures, never real observations.
+const LATE_SHA = "c".repeat(40);
+const CELLS = {
+  cut: CUT,
+  notices: [notice("2026-12-09T15:00:00Z"), notice("2026-12-09T16:00:00Z", { issue: 13, sha: LATE_SHA })],
+  records: [record("2026-12-09T14:00:00Z"), { project: "alpha", at: "2026-12-09T20:00:00Z", line: `QA: pass @ ${LATE_SHA}` }],
+};
+
+/** A temporary Classification and Compliance table in docs/lean-core.md's layout, holding the two cells. */
+const table = (before, after) => [
+  "## Classification", "", "| Kind | Item | Verdict | Why | Source |", "|---|---|---|---|---|",
+  "| skill | qa | enforce | x | — |", "",
+  "## Compliance", "", "| Kind | Item | Guard | Guard test | Measure | Before | After |", "|---|---|---|---|---|---|---|",
+  `| skill | qa | a guard | a test | a measure | ${before} | ${after} |`, "",
+].join("\n");
+
+test("AC-201156-3: proof before one notice and only later for another read 1 held, 1 broke; a day with no notices is pending", () => {
+  const r = qaDays(CELLS);
+  // The existing JSON totals: the late pass earns no credit, and the empty day is unmeasured, not 0%.
+  assert.deepEqual(r.periods.before, {
+    notices: 2, covered: 1, uncovered: 1, reasons: { "no record": 0, "passed later": 1, failed: 0, flaky: 0 }, measured: true, share: 0.5,
+  });
+  assert.equal(r.periods.after.measured, false);
+  assert.deepEqual(cells(r), { item: "qa", before: "1 held, 1 broke", after: "pending" });
+
+  const res = run(CELLS, "--cells");
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(res.stdout, "qa | 1 held, 1 broke | pending\n");
+  const json = run(CELLS, "--json");
+  assert.equal(json.status, 0, json.stderr);
+  assert.deepEqual(JSON.parse(json.stdout).periods, r.periods);
+  assert.deepEqual(resultEnforcement(table(cells(r).before, cells(r).after)).items[0].gaps, ["noAfter"]);
+});
+
+test("AC-201156-3: a covered notice on the second day makes its cell 1 held, 0 broke", () => {
+  const input = { ...CELLS, notices: [...CELLS.notices, notice("2026-12-10T13:00:00Z")] };
+  const r = qaDays(input);
+  assert.deepEqual(cells(r), { item: "qa", before: "1 held, 1 broke", after: "1 held, 0 broke" });
+  const res = run(input, "--cells");
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(res.stdout, "qa | 1 held, 1 broke | 1 held, 0 broke\n");
+  for (const text of ["alpha", SHA, LATE_SHA]) assert.ok(!res.stdout.includes(text), `"${text}" leaked`);
+  assert.deepEqual(resultEnforcement(table(cells(r).before, cells(r).after)).items[0], { kind: "skill", item: "qa", complete: true, gaps: [] });
 });
