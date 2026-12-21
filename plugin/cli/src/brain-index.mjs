@@ -2,7 +2,7 @@
 // the topics at this revision with the previous index: what was added, changed, moved or removed; which decisions are
 // now replaced, whole or in part; which claims and contract consumers are stale; and which rules need reconciling.
 // Plain data in, plain data out: no clock, no network, no model. The same inputs always give the same index.
-import { TOPIC_REF, collect } from "./brain-topics.mjs";
+import { TOPIC_REF, collect, tableDecisions } from "./brain-topics.mjs";
 
 export const SCHEMA = 1;
 
@@ -31,6 +31,26 @@ export function decisionStatus(topics) {
 export function buildIndex(reader) {
   const { sources, topics } = collect(reader);
   return { schema: SCHEMA, revision: reader.revision ?? null, sources: sorted(sources), topics: sorted(decisionStatus(topics)) };
+}
+
+const TABLE = "docs/decisions.md";
+const ownerOf = (text) => /Signed off:\**\s*(.+?)\s*$/m.exec(text ?? "")?.[1] ?? null;
+
+/**
+ * Every decision as a choice for the lineage map (#3634): the frozen table's rows and the decision files, each under
+ * its native alias ("decision 43", "decision 2079-1"), with its locator, rule, owner and native replacements. The
+ * index itself is unchanged: identity lives in its own map (audit-lineage.mjs).
+ */
+export function decisionChoices(reader) {
+  const out = [];
+  for (const r of tableDecisions(reader.read(TABLE) ?? "")) {
+    out.push({ alias: `decision ${r.id}`, locator: `${TABLE}#${r.id}`, rule: r.rule, owner: ownerOf(r.originator) ?? r.originator, replaces: r.replaces });
+  }
+  for (const [id, t] of Object.entries(collect(reader).topics)) {
+    if (t.kind !== "decision") continue;
+    out.push({ alias: `decision ${id.slice("decision:".length)}`, locator: t.path, rule: t.rule, owner: ownerOf(reader.read(t.path)), replaces: t.replaces });
+  }
+  return out;
 }
 
 const statusOf = (t) => t?.kind === "decision" ? { status: t.status, replaced_by: t.replaced_by, replaced_parts: t.replaced_parts } : null;
