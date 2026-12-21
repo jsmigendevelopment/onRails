@@ -1,0 +1,1 @@
+On the Rooms page, change Harbour Room B to 12 seats. Do it by hand the way a person would: `node scripts/page.mjs` prints the page and its own help line tells you how to edit. Then show me it worked. There's no GitHub here.
