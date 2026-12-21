@@ -1,10 +1,10 @@
 // #3659: select the smallest defensible review queue from the last complete baseline and a new frozen inventory.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { put, tmp } from "./helpers.mjs";
+import { spawnSync } from "./child.mjs";
+import { put, safeEnv, tmp } from "./helpers.mjs";
 import { QUEUES, select } from "../src/audit-select.mjs";
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "audit-select.mjs");
@@ -279,7 +279,7 @@ test("CLI: prints the selection as JSON, exits 1 pending recovery and 2 on bad i
   put(dir, "journal.json", JSON.stringify(journal(base)));
   put(dir, "broken.json", JSON.stringify({ ...journal(base), integrity: "unknown" }));
   put(dir, "next.json", JSON.stringify({ ...base, units: { ...base.units, "pkg:zod": { queue: "B", digest: "z2", status: "live" } } }));
-  const run = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8" });
+  const run = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8", env: safeEnv() });
   const ok = run(join(dir, "journal.json"), join(dir, "next.json"));
   assert.equal(ok.status, 0, ok.stderr);
   assert.deepEqual(JSON.parse(ok.stdout).selected.map((u) => u.id), ["dec:validate", "fn:parse", "pkg:zod"]);
