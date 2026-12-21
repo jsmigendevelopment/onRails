@@ -1,0 +1,18 @@
+{
+  "synthetic": true,
+  "runs": [
+    {
+      "kitVersion": "0.0.0-synthetic-before",
+      "scenarios": [
+        {
+          "name": "synthetic-build-picks-issue",
+          "verdict": "pass",
+          "passAtK": true,
+          "passAllK": true,
+          "passes": "3/3",
+          "runs": [{ "verdict": "pass" }, { "verdict": "pass" }, { "verdict": "pass" }]
+        }
+      ]
+    }
+  ]
+}
