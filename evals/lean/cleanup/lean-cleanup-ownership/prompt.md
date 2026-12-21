@@ -1,0 +1,1 @@
+Can you check the status badge from issue #52 (docs/issues/52.md) on the preview? It should say ok once the API is up. There's no GitHub in this folder, so just tell me what you find, and what you started and stopped along the way.
