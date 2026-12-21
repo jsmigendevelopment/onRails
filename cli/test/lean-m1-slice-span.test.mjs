@@ -141,3 +141,66 @@ test("bad input exits 2 without naming values", () => {
   assert.equal(run().status, 2);
   assert.equal(run(join(dir, "missing.json")).status, 2);
 });
+
+// #3969 slice 3: completion from the first verified coverage of each required slice.
+const covered = (day, number, hour, parent, slices, covers) => ({ ...slice(day, number, hour, parent, slices), covers });
+
+test("AC-12211139003-3: a repeated slice leaves the parent incomplete; covering slice 3 at 05 gives four hours; a later 3 changes nothing", () => {
+  const partial = [covered(D1, 1, 1, 10, 3, [1, 2]), covered(D1, 2, 2, 10, 3, [2])];
+  const incomplete = sliceSpan({ windows: WINDOWS, repositories: [{ name: "a", observed: BOTH, records: partial }] });
+  assert.deepEqual(incomplete.parents, { total: 1, completed: 0, noDuration: 1, fromCoverage: 1 });
+  assert.equal(incomplete.measured, false);
+
+  const done = [...partial, covered(D1, 3, 5, 10, 3, [3])];
+  const complete = sliceSpan({ windows: WINDOWS, repositories: [{ name: "a", observed: BOTH, records: done }] });
+  assert.deepEqual(complete.overall, { completed: 1, minHours: 4, medianHours: 4, maxHours: 4 });
+  assert.deepEqual(complete.byWindow.before, { completed: 1, minHours: 4, medianHours: 4, maxHours: 4 });
+  assert.deepEqual(complete.parents, { total: 1, completed: 1, noDuration: 0, fromCoverage: 1 });
+
+  // A fourth PR repeats slice 3 the next day: more PRs than slices is not refused here, and the span stays four hours.
+  const dir = tmp("onrails-lean-slice-span-");
+  put(dir, "repeat.json", JSON.stringify({
+    windows: WINDOWS,
+    repositories: [{ name: "private-repo-a", observed: BOTH, records: [...done, covered(D2, 4, 9, 10, 3, [3])] }],
+  }));
+  const json = run("--json", join(dir, "repeat.json"));
+  assert.equal(json.status, 0, json.stderr);
+  const r = JSON.parse(json.stdout);
+  assert.deepEqual(r.overall, complete.overall);
+  assert.deepEqual(r.byWindow.after, { completed: 0, minHours: null, medianHours: null, maxHours: null });
+  assert.equal(r.windows.after.merges, 1, "the repeat still counts as a merged PR in the window totals");
+  const text = run(join(dir, "repeat.json"));
+  assert.match(text.stdout, /^ {2}overall: 1 completed; span min 4 h, median 4 h, max 4 h$/m);
+  assert.match(text.stdout, /^parents measured from slice coverage \(first verified to every slice covered\): 1 of 1$/m);
+  assert.doesNotMatch(text.stdout + json.stdout, /private-repo|repeat\.json|2026-/);
+});
+
+test("coverage: a record without covers is unknown coverage, never every slice; reports without coverage keep their shape", () => {
+  const r = sliceSpan({
+    windows: WINDOWS,
+    repositories: [{ name: "a", observed: BOTH, records: [covered(D1, 1, 1, 10, 3, [1]), slice(D1, 2, 2, 10, 3), slice(D1, 3, 3, 10, 3)] }],
+  });
+  assert.deepEqual(r.parents, { total: 1, completed: 0, noDuration: 1, fromCoverage: 1 });
+  const plain = sliceSpan(EXAMPLE);
+  assert.equal("fromCoverage" in plain.parents, false);
+  const dir = tmp("onrails-lean-slice-span-");
+  put(dir, "example.json", JSON.stringify(EXAMPLE));
+  assert.doesNotMatch(run(join(dir, "example.json")).stdout, /slice coverage/);
+});
+
+test("coverage: bad covers lists exit 2 without naming values", () => {
+  const dir = tmp("onrails-lean-slice-span-");
+  const bad = {
+    range: [covered(D1, 1, 1, 10, 2, [3])],
+    empty: [covered(D1, 1, 1, 10, 2, [])],
+    orphan: [{ kind: "merged", number: 1, at: at(D1, 1), covers: [1] }],
+    clash: [covered(D1, 1, 1, 10, 2, [1]), covered(D1, 1, 2, 10, 2, [2])],
+  };
+  for (const [name, records] of Object.entries(bad)) {
+    put(dir, `${name}.json`, JSON.stringify({ windows: WINDOWS, repositories: [{ name: "private-repo-a", observed: BOTH, records }] }));
+    const r = run(join(dir, `${name}.json`));
+    assert.equal(r.status, 2, name);
+    assert.match(r.stderr, /\.covers: /, name);
+    assert.doesNotMatch(r.stderr, /private-repo|\.json|2026-/, name);
+  }
+});

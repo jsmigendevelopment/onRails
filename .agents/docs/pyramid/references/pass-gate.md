@@ -4,11 +4,11 @@ A pass is done when every issue in its milestone is merged. Steps 1 and 2 need n
 
 ## The next goal's issues
 
-As the pass ends, alongside steps 1 and 2, the CTO (`routing`'s CTO role) revalidates the note in `docs/next-goal.md` (the pyramid guide, "The next-goal note") against main: prerequisites merged, contract versions holding, discard condition not met? Then cut the next pass into steps in `docs/pyramid.md` and have `issues` write them at once, in the next pass's milestone, so the first issue of the next pass exists the day the last one merges. They wait until step 4 marks the pass `building`. Invalid, or no note? Say why in the Gate record; step 4 plans from the outline.
+As the pass ends, alongside steps 1 and 2, the CTO (`routing`'s CTO role) revalidates the note in `docs/next-goal.md` (the pyramid guide, "The next-goal note") against main. Valid? Cut the next pass into steps in `docs/pyramid.md` and have `issues` write them at once, in the next pass's milestone, so the first issue of the next pass exists the day the last one merges. They wait until step 4 marks the pass `building`. Invalid, or no note? Say why in the Gate record; step 4 plans from the outline.
 
 ### Revalidate, or discard
 
-Check the note's parts against main in this order. The first that fails discards the whole note:
+Check in this order; the first that fails discards the whole note:
 
 | Part | Discard when |
 |---|---|
@@ -32,7 +32,7 @@ A discarded note is stale: write no issue from it, start no builder from it, and
 
    Report one line per finding, under 40 lines: `[gap|drift|shortcut] <what> · <file or screen> → <fix>`. The issue writer makes each an issue labelled `gate`. **Done when** every finding is an issue, or the report says clean.
 
-   **Decisions changed this pass?** Render the report compact, with its decision lineage: `node cli/src/audit-lineage.mjs . --findings <findings.json>` (each finding `{kind, what, where, fix, owner}`; `--links <links.json>` maps a renamed, split or combined decision to its predecessor with a scope). It stays read-only and under 40 lines in all: gaps first, each line with its owner, unresolved matches and changed decisions after, and a last line counting what didn't fit by kind and owner. It never prints raw evidence, and an ambiguous or deleted decision shows as unresolved or a tombstone, never as a guessed successor.
+   **Decisions changed this pass?** Render the report with its decision lineage: `node cli/src/audit-lineage.mjs . --findings <findings.json>` (each finding `{kind, what, where, fix, owner}`; `--links <links.json>` maps a renamed, split or combined decision to its predecessor with a scope). It stays read-only and under 40 lines in all: gaps first, each with its owner, then unresolved matches and changed decisions, and a last line counting what didn't fit by kind and owner. No raw evidence; an ambiguous or deleted decision shows as unresolved or a tombstone, never a guessed successor.
 2. **Cleanup.** Collect the debt: "nice to have" findings in the pass's merged code reviews, the audit's drift and shortcuts, and refactors builders noted. Pick every gap, then the worst first, up to one cleanup issue per five issues in the pass that ended (about 20%). List the rest under "Debt" in `docs/pyramid.md`. **Done when** the picked items are issues labelled `gate` in the next pass's milestone. At the MVP's last gate, use the first hourglass layer's milestone, `layer-1`; create it if missing.
 3. **The person tries it** (on Full, `qa`: below), any time, without holding up steps 1 and 2. Give them the test URL and the "To try" list from `docs/state.md`: one line per step, what to do and what they'll see. Ask: *"What feels wrong, missing or slow?"* Sort each point:
    - **Wrong or slow, in what's built:** gate work. `issues` makes it an issue labelled `gate` ("From feedback or bugs"); the loop builds it now.
@@ -54,7 +54,7 @@ Then finish the pass's Gate record row in `docs/pyramid.md`, and run `check-plan
 
 ## Sampling a journey that looks done
 
-A merge, a green check or a builder's own run is a claim that a journey works, not proof of it. When a decision or contract changed during the pass, a reviewer may sample one journey that looks done. The sample is a read-only report: it adds no step, waits for nothing, and never changes the gate's outcome or cadence. A discrepancy it finds goes to step 1's report as a finding, like any other.
+A merge, a green check or a builder's own run is a claim that a journey works, not proof. When a decision or contract changed during the pass, a reviewer may sample one journey that looks done. The sample is a read-only report: it adds no step, waits for nothing and never changes the gate's outcome or cadence. A discrepancy goes to step 1's report as a finding.
 
 1. **Pick.** `node .agents/skills/coordinate/scripts/journey-impact.mjs` lists the journeys the change reached, oldest proof first. Take the top one, and one journey from its unaffected count as the control.
 2. **Read the claim.** `node .agents/skills/coordinate/scripts/board.mjs outcomes --revision <full sha of main>` shows each journey's PRs and whether anything independent proved it at that revision.
@@ -73,7 +73,7 @@ stale consumer: file:src/pay.ts (because contract:pay changed)
 journey checkout: oldest proof 2026-12-02T10:00:00.000Z at f2ad5e7ded37. Check: Pay with a test card through `src/pay.ts` and see the total on the receipt. Via file:src/pay.ts ← contract:pay
 ```
 
-Checkout is the sample; Search, unaffected, is the control. Step 2 shows `"demonstrated": 0`: both journeys are merged, yet each says `"missing": "no acceptance run for this revision"`. The merges are the claim. Step 3 replays both on the test site at `69c3c9dc433d`, and the report reads:
+Checkout is the sample; Search, unaffected, is the control. Step 2 shows `"demonstrated": 0`: both are merged, yet each says `"missing": "no acceptance run for this revision"`. Step 3 replays both on the test site at `69c3c9dc433d`:
 
 ```
 Sample · pass 2 · revision 69c3c9dc433d
@@ -90,7 +90,7 @@ search · control, unchanged: map:search
 Gate outcome: unchanged
 ```
 
-The checkout line becomes one step 1 finding: `[gap] receipt drops the currency since contract:pay v2 · src/pay.ts → show the currency on the receipt`. The control shows the replay itself is sound. Had Search failed too, suspect the replay setup before the change. Nothing in the gate moves: the pass still finishes through steps 1 to 4 as above.
+The checkout line becomes one step 1 finding: `[gap] receipt drops the currency since contract:pay v2 · src/pay.ts → show the currency on the receipt`. The control shows the replay is sound; had Search failed too, suspect the replay setup first. Nothing in the gate moves.
 
 ## Who does what
 
@@ -100,4 +100,4 @@ The checkout line becomes one step 1 finding: `[gap] receipt drops the currency 
 
 ## After the MVP's last pass
 
-Pass 1 ends at "MVP reached": the first version a person can use end to end. Pass 3 ends at "v1 ready on the test site", not launched. Run steps 1 to 3 as usual. In step 4, ask the person what's next: the first hourglass layer, more cleanup, or nothing yet; on Full, start that layer, with an FYI. Then say: *"v1 ready on the test site; launch is your call."* Launch follows the always-stop list; never start it because the pyramid ended.
+Pass 1 ends at "MVP reached": the first version a person can use end to end. Pass 3 ends at "v1 ready on the test site", not launched. Run steps 1 to 3. In step 4, ask the person what's next: the first hourglass layer, more cleanup, or nothing yet; on Full, start that layer, with an FYI. Then say: *"v1 ready on the test site; launch is your call."* Launch follows the always-stop list; never start it because the pyramid ended.

@@ -1,6 +1,6 @@
 ---
 name: research
-description: Use when a crucial decision is uncertain and costly to undo ("research this", "is this even possible").
+description: Use when a decision is uncertain and costly to undo ("research this", "is this even possible").
 ---
 
 # Research: don't guess on the decisions that matter

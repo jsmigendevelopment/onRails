@@ -1,6 +1,6 @@
 ---
 name: update
-description: Use when updating onRails, its plugin or kit ("/update", "is onRails up to date") - runs npx onrails@latest update --all.
+description: Use when updating onRails, its plugin or kit ("/update", "is onRails up to date").
 ---
 
 # /update: bring onRails to its latest

@@ -1,0 +1,1 @@
+I want a list of books I can mark as read. Get it on the list so it gets built. Issues are files in docs/issues/, because there's no GitHub in this folder. No code. Don't ask me anything. The shell here runs one plain command at a time (git, node, npm, ls, cat, mkdir or grep; no echo, no && or ;).

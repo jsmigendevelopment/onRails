@@ -119,3 +119,66 @@ test("bad input exits 2 without naming values", () => {
   assert.equal(run().status, 2);
   assert.equal(run(join(dir, "missing.json")).status, 2);
 });
+
+// #3969 slice 1: explicit covers show distinct slices beside merged PRs, and repeated work apart.
+const covering = (day, number, hour, parent, covers) => ({ kind: "merged", number, at: at(day, hour), parent, covers });
+
+test("AC-12211139003-1: a whole PR covering slices 1 and 2 and a later PR covering 2 show two merges, two distinct slices and one repeated contribution; another repository counts separately", () => {
+  const records = () => [covering(WINDOWS.before.start, 44, 1, 3103, [1, 2]), covering(WINDOWS.before.start, 49, 2, 3103, [2])];
+  const one = sliceMergeRate({ windows: WINDOWS, repositories: [{ name: "private-repo-a", observed: BOTH, records: records() }] });
+  assert.equal(one.windows.before.merges, 2);
+  assert.equal(one.split.before.merges, 2);
+  assert.deepEqual(one.split.before.coverage, { prs: 2, contributions: 3, distinctSlices: 2, repeated: 1 });
+  assert.deepEqual(one.split.after.coverage, { prs: 0, contributions: 0, distinctSlices: 0, repeated: 0 });
+
+  const dir = tmp("onrails-lean-slice-merge-rate-");
+  const input = { windows: WINDOWS, repositories: [{ name: "private-repo-a", observed: BOTH, records: records() }, { name: "private-repo-b", observed: BOTH, records: records() }] };
+  put(dir, "two.json", JSON.stringify(input));
+  const json = run("--json", join(dir, "two.json"));
+  assert.equal(json.status, 0, json.stderr);
+  const two = JSON.parse(json.stdout);
+  assert.equal(two.split.before.merges, 4);
+  assert.equal(two.split.before.parents, 2);
+  assert.deepEqual(two.split.before.coverage, { prs: 4, contributions: 6, distinctSlices: 4, repeated: 2 });
+  const text = run(join(dir, "two.json"));
+  assert.equal(text.status, 0, text.stderr);
+  assert.match(text.stdout, /^ {2}before: 4 merged PRs with coverage; 4 distinct slices; 2 repeated contributions$/m);
+  assert.doesNotMatch(text.stdout + json.stdout, /private-repo|two\.json|3103/);
+});
+
+test("contrast: input without covers keeps the old output, a parent alone never implies coverage, and each window counts on its own", () => {
+  const plain = sliceMergeRate(EXAMPLE);
+  assert.equal("coverage" in plain.split.before, false);
+  const r = sliceMergeRate({
+    windows: WINDOWS,
+    repositories: [{
+      name: "a",
+      observed: BOTH,
+      records: [
+        slice(WINDOWS.before.start, 1, 1, 10, 3), // parent and slice count, no covers: unknown coverage
+        covering(WINDOWS.before.start, 2, 2, 10, [2]),
+        covering(WINDOWS.after.start, 3, 3, 10, [2]), // same slice, next window: new in that window's report
+      ],
+    }],
+  });
+  assert.deepEqual(r.split.before.coverage, { prs: 1, contributions: 1, distinctSlices: 1, repeated: 0 });
+  assert.deepEqual(r.split.after.coverage, { prs: 1, contributions: 1, distinctSlices: 1, repeated: 0 });
+  assert.equal(r.split.before.merges, r.windows.before.merges);
+});
+
+test("bad covers exit 2 without naming values", () => {
+  const dir = tmp("onrails-lean-slice-merge-rate-");
+  const bad = (rec) => JSON.stringify({ windows: WINDOWS, repositories: [{ name: "private-repo-a", observed: BOTH, records: [rec] }] });
+  const base = { kind: "merged", number: 1, at: at(WINDOWS.before.start, 1) };
+  put(dir, "noparent.json", bad({ ...base, covers: [1] }));
+  put(dir, "empty.json", bad({ ...base, parent: 5, covers: [] }));
+  put(dir, "twice.json", bad({ ...base, parent: 5, covers: [1, 1] }));
+  put(dir, "above.json", bad({ ...base, parent: 5, slices: 2, covers: [3] }));
+  const cases = { "noparent.json": /parent: expected a positive integer with covers/, "empty.json": /covers: expected a non-empty array/, "twice.json": /listed twice/, "above.json": /above the parent's slice count/ };
+  for (const [file, re] of Object.entries(cases)) {
+    const r = run(join(dir, file));
+    assert.equal(r.status, 2, file);
+    assert.match(r.stderr, re);
+    assert.doesNotMatch(r.stderr, /private-repo|\.json|2026-/);
+  }
+});
