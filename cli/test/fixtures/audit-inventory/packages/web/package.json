@@ -1,0 +1,5 @@
+{
+  "name": "web",
+  "scripts": { "prepare": "node -e \"require('fs').writeFileSync('script-ran', 'web')\"" },
+  "dependencies": { "left-pad": "^1.3.0" }
+}
