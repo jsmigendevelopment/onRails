@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { spawnSync } from "./child.mjs";
 import { level } from "../../.agents/skills/coordinate/scripts/agent-files.mjs";
 import { addPack } from "../src/add.mjs";
@@ -124,4 +124,38 @@ test("AC-3630-4: WHEN the installed pack lints the protection fixtures THEN it g
   const installed = fixtureRun(dir);
   assert.deepEqual(source, expected, "the source pack reports where the fixtures say");
   assert.deepEqual(installed, source, "the installed copy reports exactly as the source does");
+});
+
+// #3630 slice 1, AC-3: the web pack installed from the bundled kit carries the logger, its tests and its portable
+// fixtures unchanged, and the installed logger, imported from the temporary project alone (no checkout path), writes
+// exactly the records the fixtures expect. A stale cli/kit (run `npm --prefix cli run bundle`), a file left out of
+// the bundle or a logger that imports from outside the pack fails here. logger.test.ts keeps the application logger.
+const LOGGER = ["src/lib/logger.ts", "src/lib/logger.test.ts", "src/lib/logger-operation.test.ts",
+  "src/lib/logger-vectors.test.ts", "src/lib/logger-vectors.json"];
+const reviveError = (_key, value) => (value && typeof value === "object" && "$error" in value ? new Error(String(value.$error)) : value);
+
+test("AC-3630-3: WHEN the web pack is installed from the bundled kit THEN its logger and fixtures match the source and replay to the expected records", async () => {
+  const dir = installPack();
+  for (const path of LOGGER) {
+    assert.ok(existsSync(join(dir, path)), `${path} is installed`);
+    assert.equal(readFileSync(join(dir, path), "utf8"), read(`stacks/tanstack-start/${path}`), `${path} matches the source (stale cli/kit? run npm --prefix cli run bundle)`);
+  }
+  const installed = readFileSync(join(dir, "src/lib/logger.ts"), "utf8");
+  assert.doesNotMatch(installed, /^\s*import\s/m, "the logger stands alone: no import a project copy cannot resolve");
+  const { createLogger, createOperationLogger, LOGGER_SOURCE } = await import(pathToFileURL(join(dir, "src/lib/logger.ts")).href);
+  const vectors = JSON.parse(readFileSync(join(dir, "src/lib/logger-vectors.json"), "utf8"));
+  assert.equal(vectors.source, LOGGER_SOURCE, "the installed fixtures name the installed logger's version");
+  for (const c of vectors.cases) {
+    const lines = [];
+    createOperationLogger(vectors.declared, (_level, line) => lines.push(line))(JSON.parse(JSON.stringify(c.entry), reviveError));
+    assert.equal(lines.length, 1, c.name);
+    const { ts, ...record } = JSON.parse(lines[0]);
+    assert.match(ts, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/, c.name);
+    assert.deepEqual(record, c.expect, c.name);
+    assert.doesNotMatch(lines[0], /canary/i, c.name);
+  }
+  const app = [];
+  createLogger((level, line) => app.push([level, JSON.parse(line)])).warn("sign_in_failed", { email: "a@example.test", attempt: 2 });
+  assert.equal(app.length, 1);
+  assert.deepEqual({ ...app[0][1], ts: "" }, { ts: "", level: "warn", event: "sign_in_failed", email: "[redacted]", attempt: 2 }, "application logging is unchanged");
 });

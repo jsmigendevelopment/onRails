@@ -1,0 +1,184 @@
+{
+  "source": "onrails/tanstack-start/logger@1",
+  "about": "Synthetic cases for createOperationLogger. Every value containing 'canary' must never reach a line. An object {\"$error\": message} stands for a raw Error built with that message. expect is the whole record except ts.",
+  "declared": { "operations": ["note_create", "note_delete"], "errorCodes": ["db_unavailable", "not_found"] },
+  "cases": [
+    {
+      "name": "a successful operation",
+      "entry": { "operation": "note_create", "outcome": "ok", "durationMs": 12.4 },
+      "expect": {
+        "level": "info",
+        "event": "operation",
+        "operation": "note_create",
+        "outcome": "ok",
+        "duration_ms": 12
+      }
+    },
+    {
+      "name": "a failed operation with a declared error code",
+      "entry": {
+        "operation": "note_delete",
+        "outcome": "failed",
+        "durationMs": 40,
+        "errorCode": "db_unavailable"
+      },
+      "expect": {
+        "level": "error",
+        "event": "operation",
+        "operation": "note_delete",
+        "outcome": "failed",
+        "duration_ms": 40,
+        "error_code": "db_unavailable"
+      }
+    },
+    {
+      "name": "an undeclared operation name carrying a secret",
+      "entry": { "operation": "canary_token_in_operation", "outcome": "ok", "durationMs": 1 },
+      "expect": {
+        "level": "info",
+        "event": "operation",
+        "operation": "unknown",
+        "outcome": "ok",
+        "duration_ms": 1
+      }
+    },
+    {
+      "name": "an undeclared error code carrying content",
+      "entry": {
+        "operation": "note_create",
+        "outcome": "refused",
+        "durationMs": 2,
+        "errorCode": "canary title of the note"
+      },
+      "expect": {
+        "level": "warn",
+        "event": "operation",
+        "operation": "note_create",
+        "outcome": "refused",
+        "duration_ms": 2,
+        "error_code": "unknown"
+      }
+    },
+    {
+      "name": "nested inputs and arbitrary keys",
+      "entry": {
+        "operation": "note_create",
+        "outcome": "ok",
+        "durationMs": 3,
+        "payload": { "note": { "body": "canary note body", "tags": ["canary tag"] } },
+        "user_email": "canary@example.test",
+        "password": "canary-password",
+        "request_id": "canary-request"
+      },
+      "expect": {
+        "level": "info",
+        "event": "operation",
+        "operation": "note_create",
+        "outcome": "ok",
+        "duration_ms": 3
+      }
+    },
+    {
+      "name": "standard fields overwritten by the caller",
+      "entry": {
+        "operation": "note_create",
+        "outcome": "ok",
+        "durationMs": 4,
+        "ts": "canary-1999-01-01T00:00:00.000Z",
+        "level": "canary-level",
+        "event": "canary_event",
+        "duration_ms": "canary-duration",
+        "error_code": "canary-code"
+      },
+      "expect": {
+        "level": "info",
+        "event": "operation",
+        "operation": "note_create",
+        "outcome": "ok",
+        "duration_ms": 4
+      }
+    },
+    {
+      "name": "raw errors in place of a code and beside the entry",
+      "entry": {
+        "operation": "note_delete",
+        "outcome": "failed",
+        "durationMs": 5,
+        "errorCode": { "$error": "canary raw error as code" },
+        "error": { "$error": "canary raw error" }
+      },
+      "expect": {
+        "level": "error",
+        "event": "operation",
+        "operation": "note_delete",
+        "outcome": "failed",
+        "duration_ms": 5,
+        "error_code": "unknown"
+      }
+    },
+    {
+      "name": "an undeclared outcome",
+      "entry": { "operation": "note_create", "outcome": "canary-outcome", "durationMs": 6 },
+      "expect": {
+        "level": "error",
+        "event": "operation",
+        "operation": "note_create",
+        "outcome": "unknown",
+        "duration_ms": 6
+      }
+    },
+    {
+      "name": "a duration that is not a number",
+      "entry": { "operation": "note_create", "outcome": "ok", "durationMs": "canary-12" },
+      "expect": {
+        "level": "info",
+        "event": "operation",
+        "operation": "note_create",
+        "outcome": "ok",
+        "duration_ms": null
+      }
+    },
+    {
+      "name": "a negative duration",
+      "entry": { "operation": "note_create", "outcome": "ok", "durationMs": -5 },
+      "expect": {
+        "level": "info",
+        "event": "operation",
+        "operation": "note_create",
+        "outcome": "ok",
+        "duration_ms": null
+      }
+    },
+    {
+      "name": "an operation given as an object",
+      "entry": {
+        "operation": { "toString": "note_create", "secret": "canary-object" },
+        "outcome": "ok",
+        "durationMs": 7
+      },
+      "expect": {
+        "level": "info",
+        "event": "operation",
+        "operation": "unknown",
+        "outcome": "ok",
+        "duration_ms": 7
+      }
+    },
+    {
+      "name": "a __proto__ key",
+      "entry": {
+        "operation": "note_create",
+        "outcome": "ok",
+        "durationMs": 8,
+        "__proto__": { "polluted": "canary-proto", "error_code": "canary-proto-code" }
+      },
+      "expect": {
+        "level": "info",
+        "event": "operation",
+        "operation": "note_create",
+        "outcome": "ok",
+        "duration_ms": 8
+      }
+    }
+  ]
+}
