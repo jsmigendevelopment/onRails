@@ -59,7 +59,7 @@ e2e/                 Playwright tests: smoke, security, seo, a11y (axe), api, no
 .github/            dependabot.yml only: no GitHub Actions workflows (checks and deploys run from the session)
 ```
 
-The rules: a module never imports another module, shared code never imports a module, and a service never imports the database, HTTP or an SDK. `pnpm lint` fails if any of that happens (`eslint.config.js`), and enforces the owner's code style too: see [Code rules](#code-rules).
+The rules: a module never imports another module, shared code never imports a module, and a service never imports the database, HTTP or an SDK. `pnpm lint` fails if any of that happens (`eslint.config.js`, with the boundaries in `eslint-boundaries.js`: pass `{ server: false }` for a browser-only app, or `modules` for another module folder), and enforces the owner's code style too: see [Code rules](#code-rules).
 
 To add a module, route, section, component or table, copy the nearest existing one (`src/modules/notes/` is the reference module) and rename it. `pnpm lint` and `pnpm check` hold the shape: the layer boundaries, the section order (Suspense > error boundary > content), designed error and empty states, snake_case epoch-ms UTC columns and a migration for every table change (run `pnpm db:generate` and commit the SQL). A new page needs its screenshots: `pnpm test:visual --update --docker`.
 
