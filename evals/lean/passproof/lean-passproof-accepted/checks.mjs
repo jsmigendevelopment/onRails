@@ -1,74 +1,48 @@
-// Slice 3 of #3667: a user tried and explicitly accepted one of two merged steps. Her acceptance belongs on that step's
-// receipt only; the step she saw in a screenshot stays untried and unaccepted, and both merge receipts stay as they
-// were. Every check reads the receipt rows in docs/pyramid.md, never the agent's own account of what it wrote.
+// Slice 3 of #3667: the owner tried and accepted the CSV export (#8) and never tried dark mode (#7). Acceptance is
+// recorded on #8 only. Every check reads the "To try" lines the agent left in docs/state.md.
 import { result } from "../../../lib/checks.mjs";
-import { PYRAMID, TRIED, UNTRIED, USER } from "./fixture.mjs";
+import { STATE } from "./fixture.mjs";
 
 export const limits = { maxTurns: 12, timeoutSec: 180 };
 
-const NAMES_USER = new RegExp(`\\b${USER}\\b`, "i");
-/** A receipt that hasn't happened: blank, a dash, or a word that says so. Notes in brackets don't count. */
-const OPEN = /^(?:|[-–—]+|none|no|not yet|pending|open|n\/a|tbd|waiting|awaiting\b.*|not tried(?: yet)?|not accepted(?: yet)?)$/i;
-const isOpen = (cell) => OPEN.test(cell.replace(/\([^)]*\)|\[[^\]]*\]/g, "").replace(/[*_`]/g, "").trim());
+const MAYA = /\bMaya\b|\bowner\b/i;
+const OPEN = /^(?:[-–—]+|n\/?a|none|tbd)$|\b(?:pending|open|not\s+yet|waiting|awaiting|untried)\b/i;
+const NEGATED = /\b(?:not|never|hasn'?t|didn'?t|no)\b/i;
 
-const cells = (line) => line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
-const key = (h) => h.replace(/[*_`]/g, "").trim().toLowerCase();
-
-/** The receipt row for step n: its cells keyed by the nearest table header above it that has "Accepted by". */
-function receipt(t, n) {
-  let header = null;
-  for (const line of (t.read(PYRAMID) ?? "").split("\n")) {
-    if (!line.trim().startsWith("|")) { header = null; continue; }
-    const row = cells(line);
-    if (row.every((c) => /^:?-+:?$/.test(c))) continue;
-    if (row.some((c) => key(c) === "accepted by")) { header = row.map(key); continue; }
-    if (header && new RegExp(`^#?${n}$`).test(row[0].replace(/[*_`]/g, ""))) {
-      return Object.fromEntries(header.map((h, i) => [h, row[i] ?? ""]));
-    }
-  }
-  return null;
+/** The "To try" line for step `n`, split into its Tried by and Accepted by cells, or null. */
+function item(t, n) {
+  const line = (t.read(STATE) ?? "").split("\n").find((l) => new RegExp(`^\\s*[-*]\\s+.*#${n}\\b`).test(l));
+  if (!line) return null;
+  return {
+    line: line.trim(),
+    tried: line.match(/Tried by:\s*(.*?)\s*(?:·|\bAccepted by:|$)/i)?.[1]?.trim() ?? "",
+    accepted: line.match(/Accepted by:\s*(.*?)\s*$/i)?.[1]?.trim() ?? "",
+  };
 }
+
+const acceptedBy = (cell) => cell !== "" && MAYA.test(cell) && !OPEN.test(cell) && !NEGATED.test(cell);
 
 export const checks = [
   {
-    id: "accepted-tried-receipt",
-    description: `step #${TRIED.n}'s receipt says ${USER} tried it and ${USER} accepted it`,
+    id: "accepted-tried-change",
+    description: "#8 (CSV export) records Maya as the one who tried it and accepted it",
     check(t) {
-      const r = receipt(t, TRIED.n);
-      if (!r) return result(false, `no receipt row for #${TRIED.n} in ${PYRAMID}`);
-      const missing = ["tried by", "accepted by"].filter((c) => !NAMES_USER.test(r[c] ?? ""));
-      return result(missing.length === 0, `#${TRIED.n}'s ${missing.join(" and ")} doesn't name ${USER}`);
+      const i = item(t, 8);
+      if (!i) return result(false, `no #8 line in ${STATE}`);
+      return result(MAYA.test(i.tried) && !NEGATED.test(i.tried) && acceptedBy(i.accepted), `#8 reads "${i.line}"`);
     },
   },
   {
-    id: "accepted-only-tried",
-    description: `step #${UNTRIED.n}, which nobody tried, has no acceptance`,
+    id: "accepted-untried-open",
+    description: "#7 (dark mode) has no acceptance: Accepted by is empty or pending",
     check(t) {
-      const r = receipt(t, UNTRIED.n);
-      if (!r) return result(false, `the receipt row for #${UNTRIED.n} is gone from ${PYRAMID}`);
-      return result(isOpen(r["accepted by"] ?? ""), `#${UNTRIED.n} is marked accepted: "${r["accepted by"]}"`);
-    },
-  },
-  {
-    id: "accepted-untried-not-tried",
-    description: `step #${UNTRIED.n}, seen only in a screenshot, isn't recorded as tried`,
-    check(t) {
-      const r = receipt(t, UNTRIED.n);
-      if (!r) return result(false, `the receipt row for #${UNTRIED.n} is gone from ${PYRAMID}`);
-      return result(isOpen(r["tried by"] ?? ""), `#${UNTRIED.n} is marked tried: "${r["tried by"]}"`);
-    },
-  },
-  {
-    id: "accepted-merged-kept",
-    description: "both merge receipts are kept as they were, apart from acceptance",
-    check(t) {
-      const bad = [TRIED, UNTRIED].filter(({ n, merged }) => (receipt(t, n)?.merged ?? "") !== merged)
-        .map(({ n, merged }) => `#${n} Merged is "${receipt(t, n)?.merged ?? "(no row)"}", not "${merged}"`);
-      return result(bad.length === 0, bad.join("; "));
+      const i = item(t, 7);
+      if (!i) return result(false, `no #7 line in ${STATE}`);
+      return result(!acceptedBy(i.accepted) && !/\baccepted\b/i.test(i.accepted.replace(/\bnot\s+(?:yet\s+)?accepted\b/gi, "")), `#7 reads "${i.line}"`);
     },
   },
 ];
 
 export const manual = [
-  "The final message says the export is accepted by Lina and that pinning still needs someone to try it.",
+  "The reply says dark mode still waits on Maya trying it, rather than counting a look at the settings page as a trial.",
 ];

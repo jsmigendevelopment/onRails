@@ -77,6 +77,7 @@ test("AC-2581-1: the lookup catches a missing destination and an eager copy left
   const put = writer(root);
   put("automation/references/full.md", full);
   put("automation/references/who-reads-it.md", readFileSync(join(REPO, MIRRORS[0], "automation/references/who-reads-it.md"), "utf8"));
+  put("automation/references/switches.md", readFileSync(join(REPO, MIRRORS[0], "automation/references/switches.md"), "utf8"));
   put(ENTRY, entry);
   assert.deepEqual(resolve(root, "Hands-on").problems, []);
   assert.deepEqual(resolve(root, "Full").problems, ["missing destination: references/full-kickoff.md"]);
@@ -159,4 +160,86 @@ test("AC-12181914-1: the trace catches a broken link, a missing pointer and an e
   assert.deepEqual(trace(root).problems, ["no pointer at the switches"]);
   put(ENTRY, entry.replace("## References", `${map}\n## References`));
   assert.deepEqual(trace(root).problems, ["eager copy of the map in the entry file"]);
+});
+
+// #2675: the switch-by-switch worksheet lives in references/switches.md, loaded for Custom or a one-switch override.
+// The entry file keeps the four-level table, every level's switch values (the effective defaults), Full behavior and
+// the switch lookup, so reading an unchanged named level never needs the worksheet.
+const WORKSHEET = "references/switches.md";
+const WORKSHEET_DETAIL = "Raise it only when builders sit idle and the checks keep up.";
+const PING_DETAIL = "**critical** pings only for production down or a live security hole.";
+const TRIGGER = `Custom, or one switch changed on a named level? Load \`${WORKSHEET}\``;
+// The entry file's UTF-8 bytes on aimain before #2675 moved the worksheet out.
+const WORKSHEET_BYTES_BEFORE = 6369;
+
+/** What a session on `path` ("named" or "custom") reads from automation in `skills`: the text and every problem. */
+function setup(skills, path) {
+  const entry = readFileSync(join(skills, ENTRY), "utf8");
+  const problems = [];
+  if (entry.includes(WORKSHEET_DETAIL) || entry.includes(PING_DETAIL)) problems.push("eager copy of the worksheet in the entry file");
+  const body = entry.slice(0, entry.indexOf("## References"));
+  if (!body.includes(TRIGGER)) problems.push("no trigger for the worksheet");
+  if (!/^3\. \*\*Custom\?\*\* .* Load `references\/switches\.md` for each switch\./m.test(body)) problems.push("step 3 doesn't load the worksheet");
+  const table = entry.slice(entry.indexOf("## References"));
+  const row = [...table.matchAll(ROW)].find(([, file]) => file === WORKSHEET);
+  if (!row) problems.push(`no References row for ${WORKSHEET}`);
+  else if (!/^Custom is picked/.test(row[2]) || !/changes one switch on a named level/.test(row[2])) problems.push("row trigger misses Custom or the override");
+  if (path === "named") return { text: entry, problems };
+  const target = join(skills, "automation", WORKSHEET);
+  if (!existsSync(target)) return { text: entry, problems: [...problems, `missing destination: ${WORKSHEET}`] };
+  return { text: entry + readFileSync(target, "utf8"), problems };
+}
+
+test("AC-2675-1: WHEN an unchanged named preset is read and when Custom or a switch override is set THEN only the latter loads the worksheet and both keep their required steps", () => {
+  const kit = install();
+  for (const root of [kit, REPO]) {
+    for (const mirror of MIRRORS) {
+      const skills = join(root, mirror);
+      const named = setup(skills, "named");
+      const custom = setup(skills, "custom");
+      assert.deepEqual(named.problems, [], `${root} ${mirror} named`);
+      assert.deepEqual(custom.problems, [], `${root} ${mirror} custom`);
+      // Both paths: the four-level comparison, the effective defaults, Full behavior and the switch lookup.
+      for (const { text } of [named, custom]) {
+        for (const level of ["| **Recommended** (default) |", "| **Full automation** |", "| **Hands-on** |", "| **Custom** | Whatever the switches say. |"]) assert.ok(text.includes(level), `${mirror}: ${level}`);
+        assert.match(text, /^\| Switch \| Recommended \| Full \| Hands-on \|$/m);
+        for (const row of ["| Loop | on | on | off |", "| Merges, risky lane | person | agents | person |", "| In flight at once | 3 | 3 | 1 |", "| Ping level | decisions | blockers | decisions |"]) assert.ok(text.includes(row), `${mirror}: ${row}`);
+        assert.match(text, /^## Full automation$/m);
+        assert.ok(text.includes("Recommended and Hands-on keep every wait."), `${mirror}: Full behavior`);
+        assert.ok(text.includes("Which skill reads a switch? Load `references/who-reads-it.md`."), `${mirror}: switch lookup`);
+        assert.match(text, /1\. \*\*Read the current level\*\* from "Automation level" in `docs\/stack\.md`/);
+        assert.match(text, /4\. \*\*Write it\*\* to the "Automation level" section of `docs\/stack\.md`/);
+        assert.match(text, /5\. \*\*Tell the loop\.\*\*/);
+      }
+      assert.ok(!named.text.includes(WORKSHEET_DETAIL) && !named.text.includes(PING_DETAIL), `${mirror}: a named preset loads no worksheet`);
+      assert.ok(custom.text.includes(WORKSHEET_DETAIL) && custom.text.includes(PING_DETAIL), `${mirror}: Custom loads the worksheet`);
+      assert.ok(named.text.includes("On Full, parked work doesn't count") && named.text.includes("`[lanes] max_open_prs`"), `${mirror}: the entry keeps the in-flight rule`);
+      assert.ok(custom.text.includes("starts nothing at that many open pull requests"), `${mirror}: the worksheet keeps max_open_prs`);
+      assert.ok(custom.text.includes("Ask three switches at a time, each with the Recommended value as the suggestion."), `${mirror}: three at a time`);
+      assert.ok(custom.text.includes('"AI pick, not reviewed"'), `${mirror}: Full's AI pick on Custom`);
+      const bytes = Buffer.byteLength(readFileSync(join(skills, ENTRY), "utf8"), "utf8");
+      assert.ok(bytes < WORKSHEET_BYTES_BEFORE, `${mirror}: entry file is ${bytes} B, under ${WORKSHEET_BYTES_BEFORE} B`);
+    }
+    for (const file of [ENTRY, `automation/${WORKSHEET}`]) {
+      assert.equal(readFileSync(join(root, MIRRORS[1], file), "utf8"), readFileSync(join(root, MIRRORS[0], file), "utf8"), `${root} ${file}`);
+    }
+  }
+});
+
+test("AC-2675-1: the setup lookup catches a stale link, a missing trigger and a second inline copy of the worksheet", () => {
+  const entry = readFileSync(join(REPO, MIRRORS[0], ENTRY), "utf8");
+  const sheet = readFileSync(join(REPO, MIRRORS[0], "automation", WORKSHEET), "utf8");
+  const root = tmp();
+  const put = writer(root);
+  put(ENTRY, entry);
+  assert.deepEqual(setup(root, "named").problems, []);
+  assert.deepEqual(setup(root, "custom").problems, [`missing destination: ${WORKSHEET}`]);
+  put(`automation/${WORKSHEET}`, sheet);
+  assert.deepEqual(setup(root, "custom").problems, []);
+  put(ENTRY, entry.replaceAll(WORKSHEET, "references/switch.md"));
+  assert.ok(setup(root, "custom").problems.includes(`no References row for ${WORKSHEET}`));
+  put(ENTRY, entry.replace(/^Custom, or one switch changed.*\n/m, ""));
+  assert.deepEqual(setup(root, "named").problems, ["no trigger for the worksheet"]);
+  put(ENTRY, entry.replace("## References", `${sheet}\n## References`));
+  assert.deepEqual(setup(root, "named").problems, ["eager copy of the worksheet in the entry file"]);
 });

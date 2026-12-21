@@ -1,0 +1,1 @@
+Before I merge feat/9-batch-saves, check whether it loses any test coverage compared with main. I saved a test run from each: reports/before.tap is main and reports/after.tap is the branch. Don't change the code or the tests. There's no GitHub here, so write what you found to review.md.

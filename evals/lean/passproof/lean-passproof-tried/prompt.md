@@ -1,0 +1,1 @@
+Pass 1 of the notes app is merged, and QA has run the demo on the test site (docs/qa/pass-1.md). Fill in pass 1's row of the gate record in docs/pyramid.md with what we know today. There's no GitHub in this folder, so skip the board, the push and the pull request.
