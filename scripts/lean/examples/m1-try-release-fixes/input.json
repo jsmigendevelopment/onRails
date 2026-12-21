@@ -1,0 +1,19 @@
+{
+  "release": "2026-12-02T00:00:00Z",
+  "repositories": [
+    {
+      "name": "synthetic-repo",
+      "observed": { "start": "2026-12-01T00:00:00Z", "end": "2026-12-03T00:00:00Z" },
+      "records": [
+        { "kind": "merged", "number": 1, "at": "2026-12-01T09:00:00Z" },
+        { "kind": "merged", "number": 2, "at": "2026-12-01T15:00:00Z" },
+        { "kind": "fix-round", "number": 2, "round": "r1", "status": "completed", "at": "2026-12-01T12:00:00Z" },
+        { "kind": "fix-round", "number": 2, "round": "r2", "status": "completed", "at": "2026-12-01T14:00:00Z" },
+        { "kind": "merged", "number": 3, "at": "2026-12-02T09:00:00Z" },
+        { "kind": "fix-round", "number": 3, "round": "r1", "status": "completed", "at": "2026-12-02T08:00:00Z" },
+        { "kind": "merged", "number": 4, "at": "2026-12-02T15:00:00Z" },
+        { "kind": "fix-round", "number": 4, "round": "r1", "status": "completed", "at": "2026-12-02T14:00:00Z" }
+      ]
+    }
+  ]
+}
