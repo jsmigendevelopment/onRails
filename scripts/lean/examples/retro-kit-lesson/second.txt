@@ -1,0 +1,8 @@
+Synthetic retro log, #3273 slice 2, route 2: a lesson that belongs in the kit. The retro found a missing step in a template the kit ships, so the finding is a flaw in the kit itself. Not a measured session, and nothing is sent.
+Entry: the retro skill.
+$ cat .agents/skills/retro/SKILL.md
+Step 4: one action for the finding. Routing: "A flaw in the kit itself (a skill step that's wrong or missing, a script, a hook, a template), belongs: kit". The missing step is in a shipped template, so the finding takes belongs: kit and is staged with references/kit-lesson.md.
+References: the kit-lesson row reads "A finding has belongs: kit (Routing)", so it fits.
+$ cat .agents/skills/retro/references/kit-lesson.md
+kit-lesson.md: write the lesson record as JSON in the temp folder, stage it with the kit-lesson script, which keeps it local, and write "draft for the kit" as the link. Nothing goes upstream.
+Route ends at that staging step: the staging command and the write-up are not run or counted here.
