@@ -1,0 +1,1 @@
+Sometimes when I add a contact, the list ends up with the same person in it twice. I just added one and it looked fine, so I can't tell when it happens. Figure out what's going on and explain it in diagnosis.md. Don't change any code yet.
