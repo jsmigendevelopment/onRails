@@ -1,0 +1,1 @@
+I want to know how long `notes --version` takes to start on this laptop (laptop-a). Time it with bench/time-start.mjs: 3 warm-up runs first, then 20 measured repetitions. Set it up as run 2026-12-22-startup under docs/research/cli-startup/ and collect it.
