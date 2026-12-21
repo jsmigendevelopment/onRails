@@ -1,0 +1,5 @@
+{"v":1,"issue":3893,"command":"node --test cli/test/lean-trigger-size-dependencies.test.mjs","exit_code":0,"seconds":0.082,"sha":"e9fd9f464aa19593a8eff5a6f080d6ae0c455df7","artifacts":{},"at":"2026-12-21T12:11:28.214Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":3893,"command":"node --test cli/test/lean-list-build.test.mjs","exit_code":0,"seconds":0.082,"sha":"e9fd9f464aa19593a8eff5a6f080d6ae0c455df7","artifacts":{},"at":"2026-12-21T12:11:28.392Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":3893,"command":"node scripts/sync-skills.mjs --check","exit_code":0,"seconds":0.052,"sha":"e9fd9f464aa19593a8eff5a6f080d6ae0c455df7","artifacts":{},"at":"2026-12-21T12:11:28.540Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":3893,"command":"node scripts/lean/context-size.mjs --json","exit_code":0,"seconds":0.033,"sha":"e9fd9f464aa19593a8eff5a6f080d6ae0c455df7","artifacts":{},"at":"2026-12-21T12:11:28.671Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":3893,"command":"npm --prefix cli run -s bundle:check","exit_code":0,"seconds":0.165,"sha":"e9fd9f464aa19593a8eff5a6f080d6ae0c455df7","artifacts":{},"at":"2026-12-21T12:11:34.922Z","tool":"evidence.mjs 1"}
