@@ -184,6 +184,49 @@ export function blockers(feed, now) {
   return rows;
 }
 
+/** @typedef {{ type: string, pr?: number, outcome?: unknown, thread?: string }} BoardEvent */
+
+/**
+ * The board outcome report (#3211): journeys one revision demonstrably serves. A journey is an outcome ID; a board event
+ * ties a PR to it with outcome=<id>, and its thread is that PR's builder run.
+ * Counts each journey once, however many PRs serve it, and only on independent proof of `revision`: an acceptance run
+ * against a deploy of that revision (its deployedAt is that deploy's time) whose run ID is no builder run of the journey.
+ * @param {BoardEvent[]} events the project's board events
+ * @param {UplinkEvent[]} feed the project's Uplink feed (readFeed)
+ * @param {string | undefined} revision the full commit SHA asked about
+ */
+export function outcomeReport(events, feed, revision) {
+  if (!commit(revision)) {
+    throw Object.assign(new Error("use outcomes --revision <full commit SHA>"), { code: "BOARD_USAGE" });
+  }
+  /** @type {Map<string, { prs: Set<number>, builders: Set<string> }>} */
+  const journeys = new Map();
+  const journey = (/** @type {string} */ id) => {
+    if (!journeys.has(id)) journeys.set(id, { prs: new Set(), builders: new Set() });
+    return /** @type {{ prs: Set<number>, builders: Set<string> }} */ (journeys.get(id));
+  };
+  for (const e of events) {
+    if (typeof e.outcome !== "string" || !e.outcome) continue;
+    const j = journey(e.outcome);
+    if (e.pr) j.prs.add(e.pr);
+    if (e.thread && e.type !== "review" && e.type !== "merged") j.builders.add(e.thread); // who built it, as build() reads it
+  }
+  for (const e of feed) journey(e.outcomeId);
+  // A deploy of this revision, by outcome and time: an acceptance run names the deploy it checked with deployedAt.
+  const deploys = new Set(feed.filter((e) => e.type === "deploy" && e.sha === revision).map((e) => `${e.outcomeId} ${e.ts}`));
+  const rows = [...journeys].sort(([a], [b]) => a.localeCompare(b)).map(([outcomeId, { prs, builders }]) => {
+    const runs = feed.filter((e) => e.type === "acceptance" && e.outcomeId === outcomeId && e.sha === revision);
+    const deployed = runs.filter((e) => deploys.has(`${outcomeId} ${e.deployedAt}`));
+    const witness = deployed.find((e) => e.runId && !builders.has(e.runId));
+    const missing = witness ? null
+      : !runs.length ? "no acceptance run for this revision"
+        : !deployed.length ? "no acceptance run against a deploy of this revision"
+          : "only a builder's own run";
+    return { outcomeId, prs: [...prs].sort((a, b) => a - b), demonstrated: Boolean(witness), witness: witness?.runId ?? null, missing };
+  });
+  return { revision, demonstrated: rows.filter((r) => r.demonstrated).length, journeys: rows };
+}
+
 // Run IDs belong to the project. A smoke run can exercise several outcomes.
 /** @param {UplinkEvent[]} feed */
 function acceptanceRuns(feed) {
