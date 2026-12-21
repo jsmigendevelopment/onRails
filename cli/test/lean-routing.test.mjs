@@ -165,3 +165,82 @@ test("AC-2677-1: callers that cite routing's \"Escalation\" still reach a sectio
     assert.ok(section(skill, "Escalation").includes(REF), `${root}: the cited section leads to ${REF}`);
   }
 });
+
+// routing/SKILL.md on aimain before #2742 slice 3, in UTF-8 bytes, the same in both mirrors.
+const WHERE_BEFORE_BYTES = 9547;
+const WHERE_REF = "references/where-jobs-run.md";
+const JOB_NAMES = ["live", "loop", "cto", "research", "build", "review", "evals", "overnight"];
+// The full matrix: one phrase per row or case that only choosing a job's location needs.
+const WHERE_MATRIX = [
+  "| `loop` | the coordinator the live thread starts | a background sub-agent here, or cloud |",
+  "| `cto` | the pyramid, re-plans, schema, API, wireframes | cloud |",
+  "Local when it needs a simulator, a device, a signed-in browser, local files or hardware.",
+  "Local for \"my own browser\" checks.",
+  "| `evals` | behaviour tests of the skills | cloud or locally |",
+  "`prefer = \"local\"`, or no cloud sessions in your tool? Everything runs here.",
+];
+
+test("AC-12182013-1: WHEN a worker reads routing without choosing where a job runs THEN its entry file is smaller and holds no copy of the location matrix", () => {
+  const dir = install();
+  const entries = [];
+  for (const root of ROOTS) {
+    const entryPath = `${dir}/${root}/routing/SKILL.md`;
+    const skill = readFileSync(entryPath, "utf8").replaceAll("\r\n", "\n");
+    entries.push(readFileSync(entryPath));
+    const where = section(skill, "Where a job runs");
+    assert.match(where, /\*\*Choosing where a job runs\?\*\* Load `references\/where-jobs-run\.md` first/, `${root}: the trigger stays`);
+    assert.doesNotMatch(where, /^\| Job \| What it covers \| Runs \|$/m, `${root}: the matrix header left the entry`);
+    for (const phrase of WHERE_MATRIX) assert.ok(!skill.includes(phrase), `${root}: no inline copy of "${phrase}" in the entry file`);
+    for (const heading of ["Tiers", "Roles", "Escalation", "Jobs", "Place PMs", "Rules"]) {
+      assert.ok(!section(skill, heading).includes(WHERE_REF), `${root}: ## ${heading} never loads ${WHERE_REF}`);
+    }
+  }
+  assert.deepEqual(entries[0], entries[1], "both mirrors install the same entry file");
+  assert.ok(entries[0].length < WHERE_BEFORE_BYTES, `entry file shrank: ${entries[0].length} B < ${WHERE_BEFORE_BYTES} B`);
+});
+
+test("AC-12182013-2: WHEN choosing where a job runs THEN the entry routes to an installed reference with the cloud preference, the job names and the machine-only cases", () => {
+  const dir = install();
+  const refs = [];
+  for (const root of ROOTS) {
+    const entryPath = `${dir}/${root}/routing/SKILL.md`;
+    const skill = readFileSync(entryPath, "utf8").replaceAll("\r\n", "\n");
+    const rows = indexed(skill);
+    assert.match(rows.get(WHERE_REF) ?? "", /choose where a job runs/, `${root}: the References row loads ${WHERE_REF}`);
+    for (const [path, when] of rows) if (path !== WHERE_REF) assert.doesNotMatch(when, /where a job runs/i, `${root}: ${path} is not loaded to place a job`);
+
+    // Mandatory inline steps: the cloud preference and the job names callers and `[accounts]` rely on.
+    const where = section(skill, "Where a job runs");
+    assert.match(where, /Cloud first: `\[sessions\] prefer = "cloud"` in the profile\./, `${root}: the cloud preference stays inline`);
+    for (const job of JOB_NAMES) assert.ok(where.includes(`\`${job}\``), `${root}: job name ${job} stays inline`);
+
+    const refPath = `${dir}/${root}/routing/${WHERE_REF}`;
+    assert.ok(existsSync(refPath), `${root}: ${WHERE_REF} is installed`);
+    const ref = readFileSync(refPath, "utf8");
+    refs.push(ref);
+    assert.match(ref, /Cloud first: `\[sessions\] prefer = "cloud"` in the profile\. Unattended work runs in a cloud session\. Work that needs this machine runs here\./, `${root}: the reference keeps the cloud preference`);
+    for (const job of JOB_NAMES) assert.match(ref, new RegExp(`^\\| \`${job}\` \\|`, "m"), `${root}: the reference has a ${job} row`);
+    for (const phrase of WHERE_MATRIX) assert.ok(ref.includes(phrase), `${root}: ${WHERE_REF} keeps "${phrase}"`);
+
+    for (const [file, text] of [[entryPath, skill], [refPath, ref]]) {
+      for (const target of targets(text)) {
+        const base = target.startsWith("references/") ? `${dir}/${root}/routing` : dirname(file);
+        assert.ok(existsSync(resolve(base, target)), `${file} links ${target}, which is installed`);
+      }
+    }
+  }
+  assert.equal(refs[0], refs[1], "both mirrors install the same reference");
+});
+
+test("AC-12182013-2: callers that cite routing's \"Where a job runs\" still reach a section that names the reference", () => {
+  const dir = install();
+  for (const root of ROOTS) {
+    const callers = [
+      readFileSync(`${dir}/${root}/coordinate/references/dispatch.md`, "utf8"),
+      readFileSync(`${dir}/${root}/routing/references/accounts.md`, "utf8"),
+    ];
+    for (const text of callers) assert.match(text, /`routing`,? (under )?"Where a job runs"/, `${root}: the caller still cites the section`);
+    const skill = readFileSync(`${dir}/${root}/routing/SKILL.md`, "utf8").replaceAll("\r\n", "\n");
+    assert.ok(section(skill, "Where a job runs").includes(WHERE_REF), `${root}: the cited section leads to ${WHERE_REF}`);
+  }
+});
