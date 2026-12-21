@@ -3,6 +3,7 @@
 
 import { notFoundNeedsComponent } from './eslint-rules.not-found.js'
 import { paramsNeedParse } from './eslint-rules.params-parse.js'
+import { serverFnProtection } from './eslint-rules.server-fn-protection.js'
 import { serverFnValidatorPassThrough } from './eslint-rules.server-fn-validator.js'
 import { startErrorAdapter } from './eslint-rules.start-adapters.js'
 import { startNoAutoCodeSplitting } from './eslint-rules.start-config.js'
@@ -616,6 +617,7 @@ export default {
     'not-found-needs-component': notFoundNeedsComponent,
     'zod-jitless': zodJitless,
     'server-fn-validator-pass-through': serverFnValidatorPassThrough,
+    'server-fn-protection': serverFnProtection,
     'params-need-parse': paramsNeedParse,
     'start-no-auto-code-splitting': startNoAutoCodeSplitting,
     'start-error-adapter': startErrorAdapter,
