@@ -1,4 +1,5 @@
-Synthetic loop log, #3199 slice 2, route 1: a prior dossier covers the question, so it is reused. Repo mode, below Full. Not a measured session.
+Synthetic loop log, #3203 slice 1 (route first traced for #3199 slice 2), route 1: the lookup answers the question, so a prior dossier is reused. Repo mode, below Full. Not a measured session; nothing here was run.
+Prompt: "Did we already research which email provider to use? Reuse that answer if it is still current."
 Entry: the research skill (the background research helper, briefed from the live thread with one question).
 $ cat .agents/skills/research/SKILL.md
 Step 0: the destination command returns repo. Step 1: the repo index docs/research/README.md is a project file, not a kit file. The lookup script exits 0, a hit: "Reuse each current dossier and finish that question here."

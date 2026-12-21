@@ -1,9 +1,7 @@
-Synthetic loop log, #3199 slice 4, route 1: a single role produced the report. Repo mode, below Full. The author resumes after step 3 with the draft and its store written, no helper started, and provenance not yet recorded. Not a measured session.
-Entry: the research skill.
+Synthetic loop log, #3203 slice 3, route 1: reading a completed dossier ("what did the research on our auth provider conclude?"). Repo mode, below Full. Not a measured session.
+Entry: the research skill (the background research thread started as the step 1 helper, briefed with the person's words).
 $ cat .agents/skills/research/SKILL.md
-Step 0: the destination command returns repo. Steps 1 to 3 ran earlier. Step 2: "Load references/dossier.md before step 3".
-$ cat .agents/skills/research/references/dossier.md
-The intro's shortcut needs provenance recorded, so "Write the draft" applies: step 4 records the exact model ID, effort, harness, dates and brief for every role (provenance.md). The references table loads provenance.md for "Writing provenance.json".
-$ cat .agents/skills/research/references/provenance.md
-Its intro: "Recording your own role on a new dossier? Read only "Record a role" and "In git"". The example gives the full shape inline, so provenance.schema.json ("You need the exact shape") is not opened.
-Route ends once the author's role is recorded and the commit trailers are known. The fact-check is left for step 5.
+Step 0: the destination command returns repo. Step 1: one question, so the brief stays as it is. The repo index docs/research/README.md lists a current dossier for it.
+Step 1, "Look up with the script": research-lookup.mjs exits 0, a hit. "Reuse each current dossier and finish that question here." The dossier, its index row and its provenance.json are project files, not kit files.
+No step 2 worker starts, so "Load references/dossier.md before step 3" never applies. Nothing is written, so the references row for provenance.md ("Writing provenance.json, starting a helper or fact-checker, or backfilling an old dossier") does not fit and references/provenance.md stays closed.
+Step 9: skipped for a reused dossier. Route ends when the recommendation goes back. No reference file is opened.
