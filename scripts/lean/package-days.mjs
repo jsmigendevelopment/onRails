@@ -7,8 +7,13 @@
 // negative check does, and unchecked when no check matches: absent evidence is never a success. release-days.mjs sets
 // the half-open days around the cut, [cut - 24h, cut) and [cut, cut + 24h). It reads only its input file and never
 // contacts a registry.
-//   node scripts/lean/package-days.mjs [--json] <input.json>
+//   node scripts/lean/package-days.mjs [--json | --cells] <input.json>
 //   e.g. node scripts/lean/package-days.mjs --json package-days.json
+// --cells (#3663 slice 1) prints the compliance-table cells for dependencies in table order (item, Before, After).
+// Each new registry package is one observation: a matching successful check held the rule, a matching negative check
+// broke it. Bumps and local links are never observations. Unchecked additions sit on their own row, never counted as
+// held. A day is "pending" when its coverage is incomplete (a change lacks a manifest, or the day has no changes) or
+// when no new registry package had a matching check, so a day with only a local link never looks successful.
 // Input: { "cut": "<ISO UTC>", "changes": [{ "at": "<ISO UTC>", "before": <package.json>, "after": <package.json>,
 //   "resolved": { "<name>": "<version>" }, "checks": [{ "name": "<name>", "version": "<version>", "ok": true }] }] }.
 // A change missing either manifest is unmeasured, never zero; a day with no changes, or none measured, reports its
@@ -18,7 +23,8 @@ import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { releaseWindows } from "./release-days.mjs";
 
-const USAGE = "usage: package-days.mjs [--json] <input.json>";
+const USAGE = "usage: package-days.mjs [--json | --cells] <input.json>";
+const ITEM = "dependencies";
 const UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?Z$/;
 const PERIODS = ["before", "after"];
 const SECTIONS = ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"];
@@ -169,16 +175,37 @@ export function format(result) {
   ].join("\n");
 }
 
+/** The compliance-table cells in table order: one row per item, with its Before and After cells. */
+export function cells(result) {
+  // Only a day whose every change was measured can be scored; anything less stays pending, never a partial count.
+  const complete = (p) => p.coverage === "complete";
+  const row = (item, show) => ({ item, before: show(result.before), after: show(result.after) });
+  return [
+    // One observation per new registry package with a matching check: verified held the rule, failed broke it.
+    row(`${ITEM}: new registry packages with a matching check`, (p) =>
+      complete(p) && p.verified + p.failed > 0 ? `${p.verified} held, ${p.failed} broke` : "pending"),
+    // Additions no check matched: absent evidence, shown apart and never read as held.
+    row(`${ITEM}: unchecked additions (not compliance)`, (p) => (complete(p) ? `${p.unchecked} unchecked` : "pending")),
+  ];
+}
+
+/** The cells as a Markdown table (Item | Before | After), then the changes outside both days. */
+export function formatCells(result) {
+  const rows = cells(result).map((r) => `| ${r.item} | ${r.before} | ${r.after} |`);
+  return `${["| Item | Before | After |", "|---|---|---|", ...rows].join("\n")}\noutside both days: changes ${result.outside}\n`;
+}
+
 function main(argv) {
-  const json = argv[0] === "--json";
-  const files = json ? argv.slice(1) : argv;
+  const mode = argv[0] === "--json" || argv[0] === "--cells" ? argv[0] : null;
+  const files = mode ? argv.slice(1) : argv;
   if (files.length !== 1 || files[0].startsWith("-")) {
     process.stderr.write(`${USAGE}\n`);
     return 2;
   }
   try {
     const result = packageDays(JSON.parse(readFileSync(files[0], "utf8")));
-    process.stdout.write(json ? `${JSON.stringify(result, null, 2)}\n` : format(result));
+    const out = { "--json": () => `${JSON.stringify(result, null, 2)}\n`, "--cells": () => formatCells(result) }[mode];
+    process.stdout.write(out ? out() : format(result));
     return 0;
   } catch (error) {
     if (!(error instanceof InputError || error instanceof SyntaxError || error?.code === "ENOENT")) throw error;

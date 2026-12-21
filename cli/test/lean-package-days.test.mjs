@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
 import { put, safeEnv, tmp } from "./helpers.mjs";
-import { packageDays } from "../../scripts/lean/package-days.mjs";
+import { cells, packageDays } from "../../scripts/lean/package-days.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/lean/package-days.mjs", import.meta.url));
 const CUT = "2026-12-10T12:00:00Z";
@@ -183,4 +183,76 @@ test("bad arguments and input exit 2 without echoing the input", () => {
   const missing = run(join(tmp("onrails-lean-package-days-"), "absent.json"));
   assert.equal(missing.status, 2);
   assert.equal(missing.stderr, "package-days: input file not found\n");
+});
+
+// #3663 slice 1: the compliance-table cells for dependencies, from saved input for both days.
+const CELL_BEFORE = { dependencies: { "bumped-lib": "^2.0.0" } };
+const CELL_AFTER = { dependencies: { "bumped-lib": "^2.1.0", "good-pkg": "^1.0.0", "bad-pkg": "^1.0.0", "@scope/app": "workspace:*" } };
+/** The day before: one verified addition, one failed check, a bump and a workspace link. The day from the cut: only a local link. */
+const CELLS_INPUT = {
+  cut: CUT,
+  changes: [
+    {
+      at: "2026-12-10T08:00:00Z", before: CELL_BEFORE, after: CELL_AFTER,
+      resolved: { "good-pkg": "1.0.2", "bad-pkg": "1.0.0", "bumped-lib": "2.1.0" },
+      checks: [
+        { name: "good-pkg", version: "1.0.2", ok: true },
+        { name: "bad-pkg", version: "1.0.0", ok: false },
+        { name: "bumped-lib", version: "2.1.0", ok: true },
+      ],
+    },
+    { at: "2026-12-10T15:00:00Z", before: CELL_BEFORE, after: { dependencies: { ...CELL_BEFORE.dependencies, local: "file:../local" } } },
+  ],
+};
+
+test("AC-201221-1: one verified addition and one failed check show 1 held, 1 broke; a day with only a local link stays pending", () => {
+  const r = packageDays(CELLS_INPUT);
+  assert.deepEqual(cells(r), [
+    { item: "dependencies: new registry packages with a matching check", before: "1 held, 1 broke", after: "pending" },
+    { item: "dependencies: unchecked additions (not compliance)", before: "0 unchecked", after: "0 unchecked" },
+  ]);
+
+  const out = run("--cells", file(CELLS_INPUT));
+  assert.equal(out.status, 0, out.stderr);
+  assert.equal(out.stdout, [
+    "| Item | Before | After |",
+    "|---|---|---|",
+    "| dependencies: new registry packages with a matching check | 1 held, 1 broke | pending |",
+    "| dependencies: unchecked additions (not compliance) | 0 unchecked | 0 unchecked |",
+    "outside both days: changes 0",
+    "",
+  ].join("\n"));
+  for (const secret of ["good-pkg", "bad-pkg", "bumped-lib", "@scope", "1.0.2"]) assert.ok(!out.stdout.includes(secret));
+
+  // The cells agree with the JSON counts for the same file: the bump and the workspace link are never observations.
+  const json = run("--json", file(CELLS_INPUT));
+  assert.equal(json.status, 0, json.stderr);
+  const { before, after } = JSON.parse(json.stdout);
+  assert.equal(out.stdout.split("\n")[2], `| dependencies: new registry packages with a matching check | ${before.verified} held, ${before.failed} broke | pending |`);
+  assert.deepEqual([before.added, before.verified, before.failed, before.bumped, before.local], [2, 1, 1, 1, 1]);
+  assert.deepEqual([after.added, after.local], [0, 1]);
+});
+
+test("AC-201221-1: unchecked additions sit on their own row and never count as held", () => {
+  // The EXAMPLE's after day: three additions with no matching check, and a change missing its after manifest.
+  const r = packageDays({ cut: CUT, changes: EXAMPLE.changes.slice(0, 3) });
+  assert.deepEqual(cells(r), [
+    { item: "dependencies: new registry packages with a matching check", before: "1 held, 1 broke", after: "1 held, 0 broke" },
+    { item: "dependencies: unchecked additions (not compliance)", before: "0 unchecked", after: "3 unchecked" },
+  ]);
+  // A day where every addition is unchecked has no matched check: pending, never 0 held, 0 broke.
+  const none = packageDays({ cut: CUT, changes: [EXAMPLE.changes[2]] });
+  assert.deepEqual(cells(none).map((c) => c.after), ["pending", "2 unchecked"]);
+});
+
+test("AC-201221-1: incomplete coverage, or a day without changes, stays pending", () => {
+  // The full EXAMPLE's after day has a change without its after manifest: partial coverage, so both rows stay pending.
+  const r = packageDays(EXAMPLE);
+  assert.equal(r.after.coverage, "partial");
+  assert.deepEqual(cells(r).map((c) => [c.before, c.after]), [["1 held, 1 broke", "pending"], ["0 unchecked", "pending"]]);
+  const empty = run("--cells", file({ cut: CUT, changes: [] }));
+  assert.equal(empty.status, 0, empty.stderr);
+  assert.match(empty.stdout, /^\| dependencies: new registry packages with a matching check \| pending \| pending \|$/m);
+  assert.match(empty.stdout, /^\| dependencies: unchecked additions \(not compliance\) \| pending \| pending \|$/m);
+  assert.equal(run("--cells").status, 2);
 });
