@@ -152,4 +152,13 @@ test("AC-4: WHEN the exercise ends THEN the installed skill, project profile and
   for (const [path, text] of Object.entries(box.files)) assert.equal(readFileSync(join(box.checkout, path), "utf8"), text, path);
   assert.equal(existsSync(join(box.checkout, "evals/scenarios/build-tdd-fence/extra.md")), false);
   assert.deepEqual(readdirSync(box.workspace), [], "the treatment instructions are removed");
+
+  // A run that throws something other than an Error still gets everything put back, and its own failure surfaces.
+  const thrown = async () => {
+    writeFileSync(join(box.checkout, ".agents/skills/build/SKILL.md"), "5. Build first, test after.\n");
+    throw "the runner gave up";
+  };
+  await assert.rejects(runExercise({ checkout: box.checkout, workspace: box.workspace, manifest, assignment: assignmentOf(manifest), run: thrown }),
+    (error) => error === "the runner gave up");
+  assert.equal(readFileSync(join(box.checkout, ".agents/skills/build/SKILL.md"), "utf8"), box.files[".agents/skills/build/SKILL.md"]);
 });

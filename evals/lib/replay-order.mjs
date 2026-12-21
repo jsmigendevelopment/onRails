@@ -148,7 +148,8 @@ export async function runExercise({ checkout, workspace, manifest, assignment, r
     const result = await run({ instructions, order: picked.order, arm: picked.arm, reason: picked.reason });
     return { ...picked, result, restored: restore(checkout, before) };
   } catch (error) {
-    error.restored = restore(checkout, before);
+    // The run may throw anything, so nothing is attached to it: restore, then rethrow it unchanged.
+    restore(checkout, before);
     throw error;
   } finally {
     if (instructions) rmSync(instructions, { force: true });
