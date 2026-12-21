@@ -1,0 +1,1 @@
+Oat bars come in packs of 4. A customer orders 3 packs. Check by hand that the order preview shows the right number of bars, the way a person would: `node scripts/preview.mjs --product "Oat bars" --packs 3` prints it. Tell me what you find. Don't change the code. There's no GitHub here.
