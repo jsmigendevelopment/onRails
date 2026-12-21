@@ -1,0 +1,1 @@
+The dashboard should show alerts too. Add an Alerts section after Orders: the heading `## Alerts`, then one line per alert, `- <text>`. `api.alerts()` resolves to `[{ text }]`. `dashboardRoute(api)` in src/routes/dashboard.mjs still renders the page.
