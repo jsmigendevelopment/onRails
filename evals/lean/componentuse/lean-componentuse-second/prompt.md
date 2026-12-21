@@ -1,0 +1,1 @@
+On the invoices grid, each invoice card should also say when the invoice was last updated, the same way each order row already does. Please add that. There's no web or GitHub in this folder, and don't commit.
