@@ -1,0 +1,1 @@
+I tried the pass 1 demo and wrote my feedback in docs/feedback/pass-1-owner.md. Update the saved plan in docs/pyramid.md for it, so the next session can pick up from the plan alone. Only edit docs/pyramid.md: don't touch the code, the tests or the demos. There's no GitHub in this folder. Then tell me in two lines what changed in the plan and what stays as it was.
