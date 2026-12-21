@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
 import { tmp } from "./helpers.mjs";
-import { citationDays } from "../../scripts/lean/citation-days.mjs";
+import { citationDays, cells } from "../../scripts/lean/citation-days.mjs";
+import { resultEnforcement } from "../../scripts/lean/result-enforcement.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/lean/citation-days.mjs", import.meta.url));
 
@@ -98,4 +99,62 @@ test("bad input fails with exit 2 and names the field, not the value", () => {
   }
   assert.equal(run("{not json").status, 2);
   assert.equal(spawnSync(process.execPath, [SCRIPT], { encoding: "utf8" }).status, 2);
+});
+
+// #3661 slice 1: the Compliance cells. The day before: one PR changes three decision files and cites two of them. The
+// day from the cut: one PR cites its one file, one has no recorded body. Fixtures, never real observations.
+const CELLS = {
+  cut: CUT,
+  records: [
+    {
+      merged: "2030-01-09T15:00:00Z",
+      changed: ["docs/decisions/9201-1.md", "docs/decisions/9201-2.md", "docs/decisions/9201-3.md"],
+      body: `Adds ${cite("9201-1")} and ${cite("9201-2")}.`,
+    },
+    { merged: "2030-01-10T14:00:00Z", changed: ["docs/decisions/9202-1.md"], body: `Adds ${cite("9202-1")}.` },
+    { merged: "2030-01-10T16:00:00Z", changed: ["docs/decisions/9203-1.md"], body: null },
+  ],
+};
+
+/** A temporary Classification and Compliance table in docs/lean-core.md's layout, holding the two cells. */
+const table = (before, after) => [
+  "## Classification", "", "| Kind | Item | Verdict | Why | Source |", "|---|---|---|---|---|",
+  "| rule | Record decisions when made | enforce | x | — |", "",
+  "## Compliance", "", "| Kind | Item | Guard | Guard test | Measure | Before | After |", "|---|---|---|---|---|---|---|",
+  `| rule | Record decisions when made | a guard | a test | a measure | ${before} | ${after} |`, "",
+].join("\n");
+
+test("AC-201156-1: two matching files and one missing, then one matching plus an unknown body, read 2 held, 1 broke and 1 held, 0 broke", () => {
+  const result = citationDays(CELLS);
+  // The existing JSON totals are unchanged: the partly cited PR counts one file missing, not three matching.
+  assert.deepEqual(result.days.before, { merges: 1, skipped: 0, citations: { eligible: 1, matching: 2, missing: 1, unknown: 0 } });
+  assert.deepEqual(result.days.after, { merges: 2, skipped: 0, citations: { eligible: 2, matching: 1, missing: 0, unknown: 1 } });
+  assert.deepEqual(cells(result), { item: "Record decisions when made", before: "2 held, 1 broke", after: "1 held, 0 broke", unknown: { before: 0, after: 1 } });
+
+  const res = run(CELLS, ["--cells"]);
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(res.stdout, "Record decisions when made | 2 held, 1 broke | 1 held, 0 broke\nunknown citations, not in the cells: before 0, after 1\n");
+  const json = run(CELLS, ["--json"]);
+  assert.equal(json.status, 0, json.stderr);
+  assert.deepEqual(JSON.parse(json.stdout).days, result.days);
+
+  // Both cells read as observed periods to the M1 enforcement count.
+  const r = resultEnforcement(table(cells(result).before, cells(result).after));
+  assert.deepEqual(r.items[0], { kind: "rule", item: "Record decisions when made", complete: true, gaps: [] });
+});
+
+test("AC-201156-1: a day with only unknown bodies, or no eligible merge, stays pending", () => {
+  const result = citationDays({ cut: CUT, records: [CELLS.records[2]] });
+  assert.deepEqual(cells(result), { item: "Record decisions when made", before: "pending", after: "pending", unknown: { before: 0, after: 1 } });
+  const res = run({ cut: CUT, records: [CELLS.records[2]] }, ["--cells"]);
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(res.stdout, "Record decisions when made | pending | pending\nunknown citations, not in the cells: before 0, after 1\n");
+  // A pending cell is no observation to the M1 enforcement count.
+  assert.deepEqual(resultEnforcement(table("pending", "pending")).items[0].gaps, ["noBefore", "noAfter"]);
+});
+
+test("--cells prints counts and the item name only, and takes one input file", () => {
+  const res = run(CELLS, ["--cells"]);
+  for (const text of ["9201", "9202", "9203", "docs/decisions", "Adds"]) assert.ok(!res.stdout.includes(text), `"${text}" leaked`);
+  assert.equal(spawnSync(process.execPath, [SCRIPT, "--cells"], { encoding: "utf8" }).status, 2);
 });
