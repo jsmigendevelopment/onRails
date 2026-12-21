@@ -1,0 +1,1 @@
+The builder of branch feat/7-clean-name says both acceptance cases in docs/issues/7.md were exercised, and points to the test run saved in runs/test-run.txt. Check that claim: for each acceptance case, say whether that run exercised it. Don't change the code or the tests. There's no GitHub here, so write what you found to review.md.
