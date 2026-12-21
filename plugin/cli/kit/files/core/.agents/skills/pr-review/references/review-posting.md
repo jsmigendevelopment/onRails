@@ -5,8 +5,8 @@ Load this after the checks in `SKILL.md`, when you prepare a normal-lane verdict
 **Which path.** No findings: stop after the posting check. Any finding: read on through the findings path.
 
 **Every draft.** Reviews are plain Markdown with no raw HTML (no HTML comments, no tags such as `<details>`), except each generated `<!-- onrails-insights ... -->` line, pasted as printed on its own line. Start every code fence at column 0, outside lists and quotes. Add exactly one top-level fenced block with the info string `findings`, holding a JSON array (`[]` for an approval with no findings). Two more fenced JSON arrays go before `findings` (#2419):
-- **`acs`**, one entry per acceptance check: `id`, `type` (`auto` or `agent`), `result` (`pass`, `fail` or `unknown`), `head` (the full head sha), a `note` saying why on a `fail` or `unknown`, and for an `auto` AC the booleans `ran`, `rejects_wrong`, `positive_control` and `independent_expected`. `[]` only for a `no-issue` pull request.
-- **`rulings`**, from round 2, before any new finding: one entry per open must fix from earlier rounds, `id`, `ruling` (`upheld`, `resolved` with the fixing commit's full `sha`, or `withdrawn`) and `reason`. List an upheld finding again with the same `id`.
+- **`acs`**, one entry per acceptance check: `id`, `type` (`auto` or `agent`), `result` (`pass`, `fail` or `unknown`), `head` (the full head sha), and for an `auto` AC the booleans `ran`, `rejects_wrong`, `positive_control` and `independent_expected`. `[]` only for a `no-issue` pull request.
+- **`rulings`**, from round 2, before any new finding: one entry per open must fix from earlier rounds, `id`, `ruling` (`upheld`, `resolved` with the fixing commit's full `sha`, or `withdrawn`) and `reason`.
 
 **Clean verdict.** The first line names the exact head you checked: `Code review: approve @ <full head sha>`, then the lines `SKILL.md`'s Verdict section requires. Every `acs` entry is a `pass` at that head, `findings` is `[]`, and the generated job, run and review lines close the draft with `outcome` and `verdict` `pass`, `must` and `nice` 0, and no `categories`.
 
@@ -27,7 +27,7 @@ Always add `--diff <file>`, from `git diff origin/main...<head> > <file>`: a tes
 - `category`: on a `must fix` only, one of the five codes in `SKILL.md`'s normal-lane merge rule. `issue`: on a `nice to have` only, a positive integer, linked in the prose.
 - `id`: `<first 7 characters of the head that first raised it>-<number>`, kept in every later round.
 
-The footer's `must` counts every `must fix` and `mandatory stop`; `nice` counts the rest. The `acs` and `rulings` blocks above still go before `findings`.
+The footer's `must` counts every `must fix` and `mandatory stop`; `nice` counts the rest. The `acs` and `rulings` blocks above still go before `findings`. An `acs` entry with `result` `fail` or `unknown` adds a `note` saying why, and an `upheld` ruling lists its finding again with the same id.
 
 ````md
 Code review: request changes @ cccccccccccccccccccccccccccccccccccccccc
