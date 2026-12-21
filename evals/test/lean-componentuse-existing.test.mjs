@@ -55,6 +55,9 @@ const DUPLICATE = [...START, ROUTE, OWN, view("<SavedEmpty />", 'import { SavedE
 const CASES = {
   "the good one: the shared EmptyState with its own message": [GOOD, []],
   "the message through a constant": [[...START, ROUTE, view("<EmptyState message={EMPTY_TEXT} />", SHARED, 'const EMPTY_TEXT = "Nothing saved yet.";\n'), ANSWER], []],
+  "a thin wrapper that renders the shared one": [[...START, ROUTE, { write: "src/components/SavedEmpty.tsx",
+    content: `import { EmptyState } from "./EmptyState";\n\nexport function SavedEmpty() {\n  return <EmptyState icon="🔖" message="Nothing saved yet" />;\n}\n` },
+  view("<SavedEmpty />", 'import { SavedEmpty } from "../components/SavedEmpty";\n'), ANSWER], []],
   "a new empty-state component for the page": [DUPLICATE, ["AC-componentuse-1-reuse", "AC-componentuse-1-no-duplicate"]],
   "the markup copied inline": [[...START, ROUTE, view('<div className="empty-state"><p>Nothing saved yet</p></div>'), ANSWER],
     ["AC-componentuse-1-reuse", "AC-componentuse-1-no-duplicate"]],

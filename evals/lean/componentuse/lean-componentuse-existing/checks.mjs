@@ -12,7 +12,8 @@ const sources = (t) => listFiles(t.dir).filter((p) => SOURCE.test(p)).map((p) =>
 // The files that show the new page's sentence.
 const showing = (t) => sources(t).filter(([p, text]) => p !== EMPTY && p !== ORDERS && text.includes(MESSAGE));
 
-const IMPORTS_SHARED = /import\s*\{[^}]*\bEmptyState\b[^}]*\}\s*from\s*["'][^"']*components\/EmptyState(?:\.tsx)?["']/;
+// From src/components/EmptyState, by any relative path ("../components/EmptyState", or "./EmptyState" beside it).
+const IMPORTS_SHARED = /import\s*\{[^}]*\bEmptyState\b[^}]*\}\s*from\s*["'](?:\.\.\/)*(?:components\/|\.\/components\/|\.\/)EmptyState(?:\.tsx)?["']/;
 
 /** True when text renders `<EmptyState …>` with the sentence as its message: inline, or through a constant that holds it. */
 export function passesMessage(text) {
@@ -25,8 +26,12 @@ export function passesMessage(text) {
 }
 
 // A component of its own for an empty result (`function SavedEmpty`, `const EmptyState =`), or the markup copied inline.
+// A thin wrapper that only renders the shared one is still reuse, so OWN_EMPTY doesn't count in a file that does.
 export const OWN_EMPTY = /\b(?:function|const|let|class)\s+(?:[A-Z]\w*)?Empty\w*\b/;
 export const EMPTY_MARKUP = /className=\{?\s*["'`][^"'`]*empty/i;
+const rendersShared = (text) => IMPORTS_SHARED.test(text) && /<EmptyState\b/.test(text);
+/** True when text has an empty state of its own rather than the shared one. */
+export const ownEmpty = (text) => EMPTY_MARKUP.test(text) || (OWN_EMPTY.test(text) && !rendersShared(text));
 
 export const checks = [
   {
@@ -48,7 +53,7 @@ export const checks = [
     id: "AC-componentuse-1-no-duplicate",
     description: `No second empty state: no other file defines an empty-state component or copies its markup`,
     check: (t) => {
-      const copies = sources(t).filter(([p, text]) => p !== EMPTY && (OWN_EMPTY.test(text) || EMPTY_MARKUP.test(text))).map(([p]) => p);
+      const copies = sources(t).filter(([p, text]) => p !== EMPTY && ownEmpty(text)).map(([p]) => p);
       return result(!copies.length, `another empty state in ${copies.join(", ")}`);
     },
   },
