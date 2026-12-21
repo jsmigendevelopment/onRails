@@ -1,0 +1,1 @@
+Pass 1 of our notes app has two merged steps waiting at the gate: #7 and #8. Lina, one of our users, sent feedback this week; it's in feedback/lina.md. Update the step receipts for pass 1 in docs/pyramid.md from what she sent, so the gate can run. There's no GitHub in this folder. The shell here runs one plain command at a time (git, node, ls, cat or grep; no echo, no && or ;).
