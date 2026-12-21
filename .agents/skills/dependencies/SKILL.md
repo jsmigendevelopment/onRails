@@ -66,3 +66,4 @@ Load a file only when its row fits.
 | File | Load when |
 |---|---|
 | `references/licences.md` | Rule 6: you have the SPDX id of the exact version and must compare it (rules 7 to 9). |
+| `references/inventory.md` | You need the npm or Go versions each build target actually resolves, not the declared ranges. |

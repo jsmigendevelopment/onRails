@@ -1,0 +1,6 @@
+{
+  "name": "root",
+  "private": true,
+  "workspaces": ["packages/*"],
+  "scripts": { "preinstall": "node -e \"require('fs').writeFileSync('script-ran', 'root')\"" }
+}

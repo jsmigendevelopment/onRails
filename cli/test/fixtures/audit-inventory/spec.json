@@ -1,0 +1,11 @@
+{
+  "targets": [
+    { "name": "web", "ecosystem": "npm", "workspace": "packages/web",
+      "files": { "manifests": { "": "package.json", "packages/web": "packages/web/package.json" }, "lock": "package-lock.json" } },
+    { "name": "mobile", "ecosystem": "pnpm", "workspace": "apps/mobile" }
+  ],
+  "evidence": [
+    { "target": "web", "name": "left-pad", "kind": "shipped" },
+    { "target": "web", "name": "lodash", "kind": "import" }
+  ]
+}
