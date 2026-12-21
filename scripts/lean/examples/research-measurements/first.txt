@@ -1,2 +1,11 @@
+Synthetic loop log, #3203 slice 2, route 1: a source comparison based on published figures ("which hosted queue has the lowest published price per million requests?"). Repo mode, below Full. Not a measured session.
+Entry: the research skill (a step 2 research worker whose brief names one question and says step 1 ran and found no current dossier).
 $ cat .agents/skills/research/SKILL.md
-$ cat .agents/skills/research/references/measurements.md
+Step 0: the destination command returns repo. Step 1 is not repeated: "Start at step 2 only if your brief names exactly one question and says step 1 ran and found no current dossier".
+Step 2: "Briefed as that thread? Step 2 is you." The receipt check exits 0 and the brief is committed with the KNOWN list. "Load references/dossier.md before step 3".
+$ cat .agents/skills/research/references/dossier.md
+Step 3 writes the dossier "with its store in docs/research/<topic>/ (desk-research.md)". The references table loads it for "Writing a dossier's store (hypotheses, coverage, sources, claims)". The idea template is not a reference file the reader prices.
+$ cat .agents/skills/research/references/desk-research.md
+Desk research step 1: the brief and hypotheses are committed before the first search. "Check the brief in step 1 of research" is the entry, already in context.
+Every figure is published, so each claim is labelled read-in-source or vendor-claim. Only a measured claim "Needs a run (see measurements.md)", so measurements.md stays closed.
+Route ends after desk research step 1, before step 4 records provenance: the reads that step needs are not counted here.
