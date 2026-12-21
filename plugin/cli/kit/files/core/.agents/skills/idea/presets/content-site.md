@@ -1,7 +1,5 @@
 # Preset: Content site
 
-**For:** a marketing site, portfolio, blog or docs.
-
 ## Preloaded (confirm, don't ask)
 
 - **Add-ons:** Cloudflare Web Analytics, Turnstile on any form.
