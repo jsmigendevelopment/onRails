@@ -7,6 +7,7 @@
 //   node launch-op.mjs note <key> --outcome sent|refused --why "<one line>"   what the launch call answered
 //   node launch-op.mjs lookup <key> --readback <file> --ledger <file> [--head <current head sha>]
 //       prints relaunch, running, hold, superseded or done, and why. Only exit 0 (relaunch) allows a launch, once.
+//       A moved head or generation supersedes the key only once the original launch is settled; until then it holds.
 //   node launch-op.mjs list [--json]                          every open key
 //   node launch-op.mjs close <key> --why "<one line>"
 // The readback file: {dest, account, scope: "all"|"children", complete, status: "ok"|"pending"|"timeout"|"error",
@@ -90,17 +91,26 @@ const conclusive = (rb, key) => {
 /**
  * What to do with an open key, as { decision, why }: the ledger first, then the destination's own answer. Anything
  * short of a definite not-started holds, so the next sweep looks again.
+ *
+ * A new head or a later ledger generation doesn't settle the original launch by itself (#3618): a start whose reply
+ * was lost may still be running. The key closes as superseded only on the same evidence a relaunch needs (a recorded
+ * refusal, or a full, settled readback with no match); until then it holds, and keeps the issue and role closed.
  */
 export function decide(key, readback, ledgerRows, head) {
-  if (head && head !== key.head) return { decision: "superseded", why: `the head moved to ${head.slice(0, 12)}: a new key covers it` };
   const row = ledgerRows.find((r) => r.id === key.row);
   if (!row) return { decision: "done", why: `ledger row ${key.row} is closed` };
-  if ((row.attempt?.generation ?? 0) > key.generation) return { decision: "superseded", why: `ledger row is at generation ${row.attempt.generation}` };
-  if ((readback.items ?? []).some((item) => item?.key === key.key)) return { decision: "running", why: `${key.dest} shows ${key.key}` };
-  if (key.outcome?.status === "refused") return { decision: "relaunch", why: `the launch was refused: ${key.outcome.why}` };
+  const moved = [
+    head && head !== key.head ? `the head moved to ${head.slice(0, 12)}` : "",
+    (row.attempt?.generation ?? 0) > key.generation ? `the ledger row is at generation ${row.attempt.generation}` : "",
+  ].filter(Boolean).join(" and ");
+  // Only the original account's listing of the original destination can show the original worker.
+  const home = readback.account === key.account && readback.dest === key.dest;
+  if (home && (readback.items ?? []).some((item) => item?.key === key.key)) return { decision: "running", why: `${key.dest} shows ${key.key}` };
+  const settled = (why) => (moved ? { decision: "superseded", why: `${moved}, and ${why}: a new key covers it` } : { decision: "relaunch", why });
+  if (key.outcome?.status === "refused") return settled(`the launch was refused: ${key.outcome.why}`);
   const doubt = conclusive(readback, key);
-  if (doubt) return { decision: "hold", why: `${doubt}; look again next sweep` };
-  return { decision: "relaunch", why: `${key.dest} holds no ${key.key}, read in full on ${key.account}` };
+  if (doubt) return { decision: "hold", why: `${moved ? `${moved}, but ` : ""}${doubt}; look again next sweep` };
+  return settled(`${key.dest} holds no ${key.key}, read in full on ${key.account}`);
 }
 
 const readJson = (name, file) => {

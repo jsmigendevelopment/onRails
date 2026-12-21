@@ -152,9 +152,9 @@ node .agents/skills/coordinate/scripts/launch-op.mjs open --project <project> --
 - **An open key with no visible worker** (after compaction or a restart, or a key another coordinator opened): read the destination back yourself, then `launch-op.mjs lookup <key> --readback <file> --ledger <file> [--head <current head>]`. `--ledger` is `ledger.mjs list --json` saved to a file. The readback file is `{dest, account, scope, complete, status, at, items: [{key}]}`: every session or worktree carrying the key, from the account that launched it, `scope: "all"` only for a listing of the whole destination (not just your own children), `complete: true` only when every page was read, and `status` `ok`, `pending`, `timeout` or `error`.
 - It prints one decision. Only exit 0 allows a launch, once:
   - `relaunch`: a definite not-started (a recorded refusal, or a full, settled readback from the right account and place with no match). Take the ledger's retry path for the next generation, and open a new key for it.
-  - `running`: the destination shows the key. Watch it; launch nothing.
-  - `hold`: the answer was pending, timed out, partial, from another account, only your own children, or read within 10 minutes of the launch. Launch nothing; look again next sweep.
-  - `superseded` or `done`: the head moved, a later generation exists, or the ledger row is closed. The key is closed; a new head gets its own key.
+  - `running`: the destination shows the key, read on the account and destination that launched it. Watch it; launch nothing.
+  - `hold`: the answer was pending, timed out, partial, from another account or destination, only your own children, or read within 10 minutes of the launch. Launch nothing; look again next sweep. A moved head or a later generation holds too until the original launch is settled: the key stays open and keeps the issue and role closed, so no replacement starts beside a start whose reply was lost.
+  - `superseded` or `done`: the head moved or a later generation exists, and the original launch is settled (a recorded refusal, or a full, settled readback with no match); or the ledger row is closed. The key is closed; a new head gets its own key.
 
 ## The Google Sheet
 
