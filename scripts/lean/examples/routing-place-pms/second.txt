@@ -1,0 +1,7 @@
+Synthetic loop log, #3274 slice 4, route 2: placing a batch of two coordinators (fictional PMs "pm-a" and "pm-b") at once. Not a measured session.
+Entry: the routing skill (the same model selection context as route 1; the coordinator places two PMs together).
+$ cat .agents/skills/routing/SKILL.md
+"Place PMs": two PMs at once are a batch. "Placing a batch of PMs? Load references/place-pms.md first."
+$ cat .agents/skills/routing/references/place-pms.md
+"First send all contenders together": pm-a and pm-b go to the batch check as one array, in request order.
+Route ends once the batch check is the next step. The roster is never opened and the check is not run here.

@@ -1,0 +1,6 @@
+Synthetic loop log, #3274 slice 4, route 1: placing one builder on one numbered build. Not a measured session.
+Entry: the routing skill (the coordinator routes one build, issue N, before dispatch).
+$ cat .agents/skills/routing/SKILL.md
+"Jobs", "Building an issue": the builder role at its default. Its model and effort come from roles.mjs (a script run, not a kit file read).
+"Place PMs": accounts for other jobs are a fixed split by job or project. One build is not a batch of PMs, so the build runs on its home account.
+Route ends at the placement for the one build. references/place-pms.md is not loaded: its row is "You place a batch of PMs. Never for one build or review."
