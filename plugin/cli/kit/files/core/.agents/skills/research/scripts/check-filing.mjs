@@ -5,12 +5,19 @@
 // its number in the list, never its text, so the line can go into an FYI.
 // Usage: node check-filing.mjs --repo <owner>/<name> <body-file>
 //        The body file holds the title on its first line, then the body. Exit 0: file it. 1: refused. 2: usage.
+//        node check-filing.mjs --repo <owner>/<name> --draft <draft.json> [--allow <https-prefix>]...
+//        Structured draft mode (#3634, public-draft.mjs): the draft always counts as public, so visibility is never read
+//        and nothing is posted. Every field, link and attachment is scanned with the restricted list and the private-name
+//        scanner, and every link and source must sit under https://github.com/<repo>/ or an --allow prefix.
 import { readFileSync, realpathSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { load as loadPrivateNames } from "../../ask/scripts/private-names.mjs";
+import { validateDraft } from "./public-draft.mjs";
 import { checkPrivate } from "./research-destination.mjs";
 import { readRestricted } from "./research-profile.mjs";
 
-const USAGE = "Usage: node check-filing.mjs --repo <owner/name> <body-file>";
+const USAGE = "Usage: node check-filing.mjs --repo <owner/name> <body-file>  |  --repo <owner/name> --draft <draft.json> [--allow <https-prefix>]...";
 // Zero-width, soft hyphen, direction and other characters that show nothing.
 const INVISIBLE = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
 // Markdown's emphasis marks and its backslash escape.
@@ -66,15 +73,68 @@ export function matchedTerms(text, terms) {
 }
 
 function parseArgs(args) {
-  const at = args.indexOf("--repo");
-  const repo = at >= 0 ? args[at + 1] : undefined;
-  const rest = at >= 0 ? [...args.slice(0, at), ...args.slice(at + 2)] : args;
-  return repo && rest.length === 1 ? { repo, file: rest[0] } : null;
+  const out = { allow: [] };
+  const rest = [];
+  for (let i = 0; i < args.length; i++) {
+    const flag = args[i];
+    if (!["--repo", "--draft", "--allow"].includes(flag)) { rest.push(flag); continue; }
+    const value = args[++i];
+    if (value === undefined || value.startsWith("--")) return null;
+    if (flag === "--allow") out.allow.push(value);
+    else if (out[flag.slice(2)] !== undefined) return null;
+    else out[flag.slice(2)] = value;
+  }
+  if (!out.repo) return null;
+  if (out.draft !== undefined) return rest.length === 0 ? out : null;
+  return rest.length === 1 && out.allow.length === 0 ? { repo: out.repo, file: rest[0] } : null;
+}
+
+const REPO_NAME = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+
+// Draft mode: the export is public by definition, so it never asks GitHub and never posts.
+function checkDraft(args) {
+  if (!REPO_NAME.test(args.repo)) return console.error(`refused: "${args.repo}" is not owner/name. ${USAGE}`), 2;
+  const bad = args.allow.find((prefix) => !/^https:\/\/[^/\s]+/i.test(prefix));
+  if (bad !== undefined) return console.error(`refused: --allow takes an https:// prefix. ${USAGE}`), 2;
+  let draft;
+  try {
+    draft = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(readFileSync(args.draft)));
+  } catch (err) {
+    console.error(`refused: can't read ${args.draft} as a UTF-8 JSON draft (${err.code ?? err.name}). ${USAGE}`);
+    return 2;
+  }
+  const list = readRestricted({ projectDir: process.cwd() });
+  for (const warning of list.warnings) console.error(`warn: ${warning}`);
+  const empty = list.terms?.findIndex((term) => normalizeTerm(term) === "") ?? -1;
+  const unreadable = list.unreadable ?? (empty >= 0 ? `restricted term ${empty + 1} is empty once marks and separators are dropped` : null);
+  if (unreadable) {
+    console.error(`refused: a public draft needs a readable restricted list: ${unreadable}. Make [research] restricted in your personal profile a list of strings.`);
+    return 1;
+  }
+  let matcher;
+  try {
+    matcher = loadPrivateNames();
+  } catch {
+    console.error("refused: the private-name list exists but can't be read, so the draft can't be shown clean.");
+    return 1;
+  }
+  const allow = [`https://github.com/${args.repo}/`, ...args.allow];
+  const problems = validateDraft(draft, {
+    terms: list.terms, matcher, allow, baseDir: dirname(resolve(args.draft)), restrictedHit: matchedTerms, otherNamedReference,
+  });
+  if (problems.length) {
+    console.error(`refused: the draft for ${args.repo} can't be exported:`);
+    for (const problem of problems) console.error(`- ${problem}`);
+    return 1;
+  }
+  console.log(`ok: the draft for ${args.repo} is exportable. Nothing was posted.`);
+  return 0;
 }
 
 function main(argv) {
   const args = parseArgs(argv.slice(2));
   if (!args) return console.error(USAGE), 2;
+  if (args.draft !== undefined) return checkDraft(args);
   let text;
   try {
     text = new TextDecoder("utf-8", { fatal: true }).decode(readFileSync(args.file));
