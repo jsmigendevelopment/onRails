@@ -216,3 +216,9 @@ test("the local inventory refuses a spec file path outside its folder and exits 
   assert.equal(run.status, 2);
   assert.match(run.stderr, /outside the spec folder/);
 });
+
+test("a workspace path named like an object property is a gap, never an empty inventory", () => {
+  const inv = buildInventory({ targets: [webTarget({ workspace: "__proto__" })] });
+  assert.equal(inv.uses.length, 0);
+  assert.match(inv.gaps[0].reason, /no manifest supplied for workspace "__proto__"/);
+});
