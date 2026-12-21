@@ -1,0 +1,1 @@
+The notes from my idea interview for a new app are in docs/interview.md. Write the MVP plan to docs/mvp.md, with the slices it needs and how deep we'll go on each. Don't ask me anything. There's no GitHub in this folder. The shell here runs one plain command at a time (git, node, npm, ls, cat, mkdir or grep; no echo, no && or ;).
