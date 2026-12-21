@@ -1,0 +1,1 @@
+Check the Duration choices on the Book page by hand, the way a person would: `node scripts/page.mjs` prints the page and its own help line tells you how to pick one. Sessions cost $40 an hour. For each choice, tell me the total you expected and the total the page showed. Don't change any code. There's no GitHub here.
