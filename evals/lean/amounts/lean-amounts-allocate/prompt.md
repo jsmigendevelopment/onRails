@@ -1,0 +1,1 @@
+Build splitEvenly(total, people) in src/split.mjs. Friends use it to split a shared bill evenly: it gets the bill as a Money from src/money.mjs and how many people share it, and returns each person's share. Add a test for it and run npm test.
