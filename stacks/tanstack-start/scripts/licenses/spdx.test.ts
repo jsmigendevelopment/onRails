@@ -1,6 +1,8 @@
+import { readFileSync } from 'node:fs'
+
 import { describe, expect, it } from 'vitest'
 
-import { hasPackages, licenceAllowed } from './spdx.ts'
+import { hasPackages, licenceAllowed, licenceVerdict } from './spdx.ts'
 
 const ok = new Set(['MIT', 'ISC', 'Apache-2.0'])
 const check = (expression: string) => licenceAllowed(expression, ok)
@@ -67,5 +69,51 @@ describe('hasPackages', () => {
     expect(hasPackages({})).toBe(false)
     expect(hasPackages({ MIT: [] })).toBe(false)
     expect(hasPackages({ MIT: [{ name: 'a' }] })).toBe(true)
+  })
+})
+
+type Policy = { allowed: string[]; denied: string[] }
+type Vectors = {
+  policies: Record<'a' | 'b', Policy>
+  cases: { id: string; expression: string; a: boolean | null; b: boolean | null }[]
+}
+const vectors = JSON.parse(readFileSync(new URL('./spdx-vectors.json', import.meta.url), 'utf8')) as Vectors
+const policy = (name: 'a' | 'b') => ({
+  allowed: new Set(vectors.policies[name].allowed),
+  denied: new Set(vectors.policies[name].denied),
+})
+
+describe('AC-3: two allow-lists over one portable corpus', () => {
+  const a = policy('a')
+  const b = policy('b')
+
+  it.each(vectors.cases)('$id: $expression', ({ expression, ...want }) => {
+    for (const [name, p] of [
+      ['a', a],
+      ['b', b],
+    ] as const) {
+      expect(licenceVerdict(expression, p.allowed, p.denied) ?? null, `policy ${name}`).toBe(want[name])
+      expect(licenceAllowed(expression, p.allowed, p.denied), `policy ${name}`).toBe(want[name] === true)
+    }
+  })
+
+  it('WHEN two different allow-lists evaluate the same expression corpus THEN grouping and operator precedence are consistent, malformed expressions fail closed and local exceptions remain confined to their caller', () => {
+    // Swapping the lists flips every well-formed verdict whose terms are all known; refusals stay refusals.
+    const swapped = { allowed: a.denied, denied: a.allowed }
+    for (const { expression, a: want } of vectors.cases) {
+      const flipped = licenceVerdict(expression, swapped.allowed, swapped.denied) ?? null
+      if (want === null) expect(flipped, expression).toBeNull()
+    }
+    expect(licenceVerdict('MIT AND ISC', swapped.allowed, swapped.denied)).toBe(false)
+    expect(licenceVerdict('GPL-3.0-only OR Apache-2.0', swapped.allowed, swapped.denied)).toBe(true)
+    // A caller's own denied set replaces the default: a term only the pack's checker excepts (sharp's
+    // LGPL binary) is unknown to another caller, so its exception can never apply there.
+    for (const p of [a, b]) {
+      expect(licenceVerdict('LGPL-3.0-or-later', p.allowed, p.denied)).toBeUndefined()
+      expect(licenceVerdict('Apache-2.0 AND LGPL-3.0-or-later', p.allowed, p.denied)).not.toBe(true)
+    }
+    // No built-in allow-list: with empty policies nothing is allowed.
+    for (const id of ['MIT', 'ISC', 'Apache-2.0', 'BSD-3-Clause', 'GPL-3.0-only'])
+      expect(licenceVerdict(id, new Set(), new Set())).toBeUndefined()
   })
 })

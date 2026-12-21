@@ -1,15 +1,24 @@
 // Evaluates an SPDX licence expression against an allow-list, failing closed: anything this
 // parser does not fully understand is not allowed. AND binds tighter than OR; parentheses group.
 // `WITH` exceptions, `+`, empty text and stray tokens are refused. Used by `check-licenses.ts`.
+// The policy is the caller's: its allow-list, and optionally its own set of known, disallowed IDs.
+// Package exceptions stay with the caller too (check-licenses.ts); nothing here names a package.
 
 const OPERATOR = /^(?:AND|OR)$/i
 const LICENCE_ID = /^[A-Za-z0-9][A-Za-z0-9.-]*$/
 const MAX_GROUP_DEPTH = 64
-// Known terms outside the allow-list from the pack's SPDX fixtures and reviewed dev exceptions.
-const KNOWN_DISALLOWED = new Set(['GPL-3.0-only', 'AGPL-3.0-only', 'LGPL-3.0-or-later'])
+// Recognized IDs outside any allow-list: the default `denied` set (#958 owns its growth).
+const KNOWN_DISALLOWED: ReadonlySet<string> = new Set(['GPL-3.0-only', 'AGPL-3.0-only', 'LGPL-3.0-or-later'])
 
-/** Reports whether a parsed expression is allowed, with undefined for unsupported expressions. */
-export function licenceVerdict(expression: string, allowed: ReadonlySet<string>): boolean | undefined {
+/**
+ * Reports whether a parsed expression is allowed: a term in `allowed` is true, one in `denied` is
+ * false, and anything else (another ID, unsupported syntax) makes the whole verdict undefined.
+ */
+export function licenceVerdict(
+  expression: string,
+  allowed: ReadonlySet<string>,
+  denied: ReadonlySet<string> = KNOWN_DISALLOWED,
+): boolean | undefined {
   const list = expression.match(/\(|\)|[^\s()]+/g) ?? []
   // The old gate only recognized operators with literal spaces after stripping parentheses.
   const oldOperators = expression.replace(/[()]/g, '').match(/ (?:AND|OR) /gi) ?? []
@@ -53,15 +62,18 @@ export function licenceVerdict(expression: string, allowed: ReadonlySet<string>)
     }
     if (token === ')' || OPERATOR.test(token)) return undefined
     if (allowed.has(token)) return true
-    return KNOWN_DISALLOWED.has(token) ? false : undefined
+    return denied.has(token) ? false : undefined
   }
   const result = or(0)
   return at === list.length ? result : undefined
 }
 
-/** Checks a compound licence expression using the pack's allow-list. */
-export const licenceAllowed = (expression: string, allowed: ReadonlySet<string>): boolean =>
-  licenceVerdict(expression, allowed) === true
+/** Checks a compound licence expression against the caller's allow-list (and denied set). */
+export const licenceAllowed = (
+  expression: string,
+  allowed: ReadonlySet<string>,
+  denied: ReadonlySet<string> = KNOWN_DISALLOWED,
+): boolean => licenceVerdict(expression, allowed, denied) === true
 
 /** A listing with no packages means the tool saw nothing, which must not read as "all clean". */
 export const hasPackages = (listing: Record<string, unknown[]>): boolean =>
