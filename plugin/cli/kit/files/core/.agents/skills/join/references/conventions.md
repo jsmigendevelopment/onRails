@@ -1,14 +1,14 @@
 # Compare conventions (join step 4)
 
-Step 4 of `join`, after step 3 (the repo runs). Run it in a background sub-agent; pass its result on when it reports back.
+Step 4 of `join`, after step 3 (the repo runs). Run it in a background sub-agent; pass on its report.
 
 Compare the repo's code, not its README (rule 3), with the kit's `guide/app-conventions.md` and `guide/code-style.md` (also in `build`'s `references/`): folder layout, error handling, state libraries, data fetching, lint and format config, naming, test style, API shape, logging, env handling.
 
-- List each clash in one table:
+List each clash in one table:
 
-  | Area | Theirs | Ours | Recommendation |
-  |---|---|---|---|
-  | State | Redux for everything | local, then the URL, then Zustand | keep theirs for now; new modules use ours |
+| Area | Theirs | Ours | Recommendation |
+|---|---|---|---|
+| State | Redux for everything | local, then the URL, then Zustand | keep theirs for now; new modules use ours |
 
 - The person picks per row: **keep theirs, adopt ours, or merge.** Three rows a round, each with your recommendation.
 - On Full, take your recommendation for every row and record it as "AI pick, not reviewed".
