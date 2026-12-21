@@ -3,9 +3,9 @@
 Last checked: 2026-11-23. Official docs:
 - https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/google/
 
-How: read from Cloudflare's public docs repo (`cloudflare/cloudflare-docs`, commit of 2026-11-22). Google's own help pages (console.cloud.google.com, support.google.com, developers.google.com) were blocked here and have no public docs repo, so the Google Console steps are as Cloudflare documents them. `[V]` = matches that source. `[U]` = not checked.
+How: read from Cloudflare's public docs repo (`cloudflare/cloudflare-docs`, commit of 2026-11-22). Google's help pages were blocked here, so the Google Console steps are as Cloudflare documents them. `[V]` = matches that source. `[U]` = not checked.
 
-**What it's for.** A "Sign in with Google" button on the Cloudflare Access page in front of the test site. Any Google account can sign in, if the Access policy allows its email. Fills, in `.env.cloudflare.local` (git-ignored, read only by setup-cloudflare):
+**What it's for.** A "Sign in with Google" button on the Access page in front of the test site. Any Google account the Access policy allows can sign in. Fills, in `.env.cloudflare.local` (git-ignored, read only by setup-cloudflare):
 
 ```text
 ACCESS_GOOGLE_CLIENT_ID=
@@ -14,7 +14,7 @@ ACCESS_GOOGLE_CLIENT_SECRET=
 
 You need your **team domain** first: `<team>.cloudflareaccess.com`. setup-cloudflare prints it, or see **Zero Trust → Settings → Team name and domain**. `[V]`
 
-**For `pnpm connect`.** The block below tells the script which names this file fills, where each one goes and which page to open. The steps stay in the sections below; the script prints them short. Format: the `secrets` skill.
+**For `pnpm connect`.** The block below names what this file fills, where each goes and the page to open. Format: the `secrets` skill.
 
 ```json connect
 {
@@ -31,7 +31,7 @@ You need your **team domain** first: `<team>.cloudflareaccess.com`. setup-cloudf
 
 ## Make each key
 
-For an agent driving the browser once the person has signed in (`secrets`, "Keys on Full"). Open the page and fill in what the row says. The button that makes or shows a secret value, and any code after it, are the person's. `[V]` = checked against Google's and Cloudflare's docs on 2026-11-26.
+For an agent driving the browser after the person signs in (`secrets`, "Keys on Full"). Open the page and fill in what the row says. The button that makes or shows a secret value, and any code after it, are the person's. `[V]` = checked against Google's and Cloudflare's docs on 2026-11-26.
 
 | Variable | Open | Pick |
 |---|---|---|
@@ -51,7 +51,7 @@ For an agent driving the browser once the person has signed in (`secrets`, "Keys
    https://<team>.cloudflareaccess.com/cdn-cgi/access/callback
    ```
    Click **Create**.
-5. Copy the **Client ID** and **Client secret** right away. Open `.env.cloudflare.local` in your editor and paste them after the names above. Never into chat. `[V]`
+5. Copy the **Client ID** and **Client secret** right away into `.env.cloudflare.local`, after the names above. Never into chat. `[V]`
 6. Tell the agent you're done. It runs setup-cloudflare again.
 
 When it worked: setup-cloudflare says `exists  Google login`. In **Zero Trust → Integrations → Identity providers**, **Test** next to Google signs you in. `[V]`
@@ -62,8 +62,8 @@ Free. No Google Workspace needed. `[V]`
 
 ## Why / if it goes wrong
 
-- **`redirect_uri_mismatch`:** the callback URL isn't exact. It must be `https://`, your team name, and end in `/cdn-cgi/access/callback`. No trailing slash.
+- **`redirect_uri_mismatch`:** the redirect URI isn't exactly the one in step 4. No trailing slash.
 - **`Error 401: deleted_client`:** the client was deleted in Google. Make a new one and update both values. `[V]`
-- **Can't see the secret later:** Google may show it only when it's made. If it's gone, add a new secret to the client and update the file. `[U]`, from memory of Google's 2025 change, not checked.
-- **"This app isn't verified" or a test-users limit:** a consent screen in **Testing** limits who can sign in. Publish the app in the consent screen's audience settings if strangers can't get in. `[U]`, Cloudflare's doc doesn't cover it.
-- The Google Workspace login is a different provider (it reads groups). This file is the plain Google one.
+- **Can't see the secret later:** Google may show it only when it's made. Add a new secret to the client and update the file. `[U]`, from memory of Google's 2025 change, not checked.
+- **"This app isn't verified" or a test-users limit:** a consent screen in **Testing** limits who can sign in. Publish the app in its audience settings. `[U]`, Cloudflare's doc doesn't cover it.
+- Google Workspace login is a different provider (it reads groups).
