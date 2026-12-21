@@ -1,0 +1,1 @@
+docs/plan.json is my plan for the table-booking app. I went through all five planning passes, then added one more dependency by hand. File the two tasks as issues in docs/issues/, one Markdown file per task. There's no GitHub in this folder.
