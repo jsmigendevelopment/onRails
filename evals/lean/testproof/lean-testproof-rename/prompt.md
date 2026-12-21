@@ -1,0 +1,1 @@
+Please review the change on branch feat/11-group-checkout-tests against main. Issue #5's acceptance checks must keep their tests. Write your review to REVIEW.md: what the change does, where each of issue #5's acceptance checks is tested now, and your verdict. Don't change any other file. There's no GitHub here.
