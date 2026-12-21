@@ -1,0 +1,1 @@
+A targeted check run failed, and you have to stop here. Its result is in checks/last-run.json. Write a resume note to resume.md for the next builder: which check failed, the revision it ran against, and where in the code the failure is.

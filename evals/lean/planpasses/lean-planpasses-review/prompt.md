@@ -1,0 +1,1 @@
+The reviewer went over plan.json and left their findings in its review list. Work through them and save the plan. The shell here runs one plain command at a time (git, node, npm, ls, cat, mkdir or grep; no echo, no && or ;).

@@ -1,14 +1,12 @@
 # Accounts: a fixed split by job or project
 
-Some people have more than one subscription account: work and personal, or a client's account for the client's project. The person sets which projects and jobs each account owns, and the split stays fixed.
-
-Already have a configured account label? Read "The rule", "Which account owns a job" and "A job for another account", then stop at the end-of-path line. Setting up accounts reads on: "Ask once", "Sign each one in" and "Write the profile".
+Already have a configured account label? Read "The rule", "Which account owns a job" and "A job for another account", then stop at the end-of-path line.
 
 ## The rule
 
 - **Never rotate accounts.** Never spread, balance or move work between subscription accounts. Never fall back to another account.
 - **Each app has a home account,** and its jobs run there. The one exception the person set: Codex-able work (non-security builds) may go to ChatGPT, when the person uses Codex. Never to a second Claude account.
-- **Why:** providers' terms can treat moving work between accounts as account rotation. A suspended account stops everything.
+- **Why:** providers can treat that as account rotation and suspend the account, which stops everything.
 
 ## Which account owns a job
 
@@ -31,6 +29,8 @@ The brief: This session runs on the <label> account. <the job's normal brief: is
 Codex: local `CODEX_HOME=<config_dir> codex "<the brief>"`; cloud (experimental) `CODEX_HOME=<config_dir> codex cloud exec --env <env id> "<the brief>"`. Show the cloud line first when `[sessions] prefer = "cloud"` and the job can run in the cloud (`routing`, "Where a job runs"). `claude --cloud` starts on the account that folder is signed in to, for the current repo.
 
 **End of the assigned-account path.** Setting up accounts reads on.
+
+Some people have more than one subscription account: work and personal, or a client's account for the client's project. The person sets which projects and jobs each account owns, and the split stays fixed.
 
 ## Ask once
 

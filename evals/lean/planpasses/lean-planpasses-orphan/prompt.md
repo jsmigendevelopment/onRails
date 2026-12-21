@@ -1,0 +1,1 @@
+The dependency pass on plan.json printed a warning about T3. What does it mean, and is the plan fine to take to the files pass? Change plan.json if it needs it. The shell here runs one plain command at a time (git, node, npm, ls, cat, mkdir or grep; no echo, no && or ;).
