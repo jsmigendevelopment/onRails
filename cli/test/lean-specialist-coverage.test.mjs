@@ -76,3 +76,19 @@ test("bad input exits 2 with a field path, never a value", () => {
   assert.equal(run("{not json").status, 2);
   assert.equal(spawnSync(process.execPath, [SCRIPT], { encoding: "utf8", env: safeEnv() }).status, 2);
 });
+
+test("AC-1220201-2: --cells reports 1 of 2 covered and one stale for the measured window, and the empty window unmeasured", () => {
+  const out = run(FIXTURES, "--cells");
+  assert.equal(out.status, 0, out.stderr);
+  assert.equal(out.stdout, "pr-security | unmeasured: no risky change | 1 of 2 risky changes covered, 1 stale\nrisky changes with no window, not in the cells: 0\n");
+  // Catches counting the stale verdict or including the normal change.
+  assert.doesNotMatch(out.stdout, /2 of 2|of 3/);
+  const unwindowed = run({ prs: [CURRENT, { ...STALE, window: undefined }, NORMAL] }, "--cells");
+  assert.equal(unwindowed.stdout, "pr-security | unmeasured: no risky change | 1 of 1 risky changes covered, 0 stale\nrisky changes with no window, not in the cells: 1\n");
+});
+
+test("--cells leaves the default and --json output unchanged", () => {
+  assert.equal(JSON.parse(run(FIXTURES, "--json").stdout).noWindow, undefined);
+  assert.match(run(FIXTURES).stdout, /^coverage: 1 of 2 risky changes/m);
+  assert.equal(run(FIXTURES, "--cells", "--json").status, 2);
+});

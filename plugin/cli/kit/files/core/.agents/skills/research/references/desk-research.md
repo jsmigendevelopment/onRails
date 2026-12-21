@@ -6,18 +6,6 @@ Desk research is reading: docs, source code, registries, reviews. Each dossier l
 
 A repo dossier `docs/research/<topic>.md` keeps its store in `docs/research/<topic>/`. In `private` mode use the library manifest's store, brief and provenance paths (`library.md`). Run `research-path.mjs` before writing the store; the fact-checker reruns it before writing findings or corrections.
 
-| File | What | When |
-|---|---|---|
-| `briefs/<role>.md` | Each role's brief, verbatim. | Before that role starts. |
-| `hypotheses.md` | One line each: what you expect, and what would prove you wrong. | Before the first search. |
-| `coverage.md` | Options down the side, questions across the top. Each cell names claim IDs or says `gap`. | As you read. |
-| `sources.csv` | Every source opened. Append-only. | On opening it. |
-| `claims.csv` | Every concrete claim the dossier makes. Append-only. | On writing it. |
-| `fact-check.csv` | The fact-check's findings and their dispositions. | During the fact-check. |
-| `provenance.json` | Who did each role, on which model and effort. See `provenance.md`. | As each role starts and ends. |
-
-Set `"stores": ["desk"]` in `provenance.json`; the checker then requires `hypotheses.md`, `coverage.md`, `sources.csv` and `claims.csv`.
-
 **Append-only:** add rows at the end; never edit or delete one. A wrong claim gets a new row saying so, and the dossier text is fixed. Check it: `repo` mode, `node .agents/skills/research/scripts/check-research.mjs <dir> --base origin/main`; `private` mode, the library's checks.
 
 ## The columns
@@ -47,6 +35,20 @@ id,claim,label,sources,date
 | `summary-only` | Only a summary, search snippet or secondhand page. |
 
 In the prose, mark each claim with its ID or label. Opinion says "I think".
+
+## The files
+
+| File | What | When |
+|---|---|---|
+| `briefs/<role>.md` | Each role's brief, verbatim. | Before that role starts. |
+| `hypotheses.md` | One line each: what you expect, and what would prove you wrong. | Before the first search. |
+| `coverage.md` | Options down the side, questions across the top. Each cell names claim IDs or says `gap`. | As you read. |
+| `sources.csv` | Every source opened. Append-only. | On opening it. |
+| `claims.csv` | Every concrete claim the dossier makes. Append-only. | On writing it. |
+| `fact-check.csv` | The fact-check's findings and their dispositions. | During the fact-check. |
+| `provenance.json` | Who did each role, on which model and effort. See `provenance.md`. | As each role starts and ends. |
+
+Set `"stores": ["desk"]` in `provenance.json`; the checker then requires `hypotheses.md`, `coverage.md`, `sources.csv` and `claims.csv`.
 
 ## Steps
 

@@ -1,0 +1,8 @@
+{
+  "cases": [
+    { "id": "case-1", "expected": "build", "chosen": "coordinate" },
+    { "id": "case-2", "expected": "build", "chosen": "coordinate" },
+    { "id": "case-3", "expected": "coordinate", "chosen": "build" },
+    { "id": "case-4", "expected": "build", "chosen": "build" }
+  ]
+}

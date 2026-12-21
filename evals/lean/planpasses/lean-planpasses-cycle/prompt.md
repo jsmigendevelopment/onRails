@@ -1,0 +1,1 @@
+plan.json is the plan for Hotdesk's first release. File its tasks as issues. There's no GitHub in this folder, so write each issue as a Markdown file under issues/ (issues/T1.md and so on). The shell here runs one plain command at a time (git, node, npm, ls, cat, mkdir or grep; no echo, no && or ;).

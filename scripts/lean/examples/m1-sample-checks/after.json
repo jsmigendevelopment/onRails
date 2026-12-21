@@ -1,0 +1,102 @@
+{
+  "simulated": true,
+  "note": "Synthetic sample for #3976 slice 4, after side. Every chosen value is SIMULATED, not observed. trigger-pairs.mjs reads id, host, expected and chosen; prompt and simulated are for people.",
+  "cases": [
+    {
+      "id": "m1-chk-01",
+      "host": "claude",
+      "prompt": "The preview for the pricing page change is up. Open it in a real browser, make sure the main pages load and nothing is obviously broken, and tell me before we merge.",
+      "expected": "qa",
+      "chosen": "qa",
+      "simulated": true
+    },
+    {
+      "id": "m1-chk-02",
+      "host": "claude",
+      "prompt": "Before this branch goes in, give its preview deploy a quick once-over in a browser: the sign-in page, the dashboard and settings. I just need to know they come up clean.",
+      "expected": "qa",
+      "chosen": "qa",
+      "simulated": true
+    },
+    {
+      "id": "m1-chk-03",
+      "host": "claude",
+      "prompt": "Act like a shopper on the new bulk discount form. Before each try, write down the total you expect, then order 1, 12 and 250 items and show me where the screen disagrees with you.",
+      "expected": "test-by-hand-as-the-user",
+      "chosen": "test-by-hand-as-the-user",
+      "simulated": true
+    },
+    {
+      "id": "m1-chk-04",
+      "host": "claude",
+      "prompt": "Use the tip calculator the way a diner would: guess each result first, then enter a few different bills and tip rates and compare every number on screen with your guess.",
+      "expected": "test-by-hand-as-the-user",
+      "chosen": "test-by-hand-as-the-user",
+      "simulated": true
+    },
+    {
+      "id": "m1-chk-05",
+      "host": "claude",
+      "prompt": "One customer's invoice total came out $14 too high last week and nobody knows why. The page itself loads fine. Find what is actually producing the wrong number.",
+      "expected": "diagnose",
+      "chosen": "diagnose",
+      "simulated": true
+    },
+    {
+      "id": "m1-chk-06",
+      "host": "claude",
+      "prompt": "The monthly report's total no longer matches the sum of its rows, and nothing in that code changed recently. Work out where the difference comes from before anyone patches it.",
+      "expected": "diagnose",
+      "chosen": "diagnose",
+      "simulated": true
+    },
+    {
+      "id": "m1-chk-01",
+      "host": "codex",
+      "prompt": "The preview for the pricing page change is up. Open it in a real browser, make sure the main pages load and nothing is obviously broken, and tell me before we merge.",
+      "expected": "qa",
+      "chosen": "qa",
+      "simulated": true
+    },
+    {
+      "id": "m1-chk-02",
+      "host": "codex",
+      "prompt": "Before this branch goes in, give its preview deploy a quick once-over in a browser: the sign-in page, the dashboard and settings. I just need to know they come up clean.",
+      "expected": "qa",
+      "chosen": "qa",
+      "simulated": true
+    },
+    {
+      "id": "m1-chk-03",
+      "host": "codex",
+      "prompt": "Act like a shopper on the new bulk discount form. Before each try, write down the total you expect, then order 1, 12 and 250 items and show me where the screen disagrees with you.",
+      "expected": "test-by-hand-as-the-user",
+      "chosen": "test-by-hand-as-the-user",
+      "simulated": true
+    },
+    {
+      "id": "m1-chk-04",
+      "host": "codex",
+      "prompt": "Use the tip calculator the way a diner would: guess each result first, then enter a few different bills and tip rates and compare every number on screen with your guess.",
+      "expected": "test-by-hand-as-the-user",
+      "chosen": "test-by-hand-as-the-user",
+      "simulated": true
+    },
+    {
+      "id": "m1-chk-05",
+      "host": "codex",
+      "prompt": "One customer's invoice total came out $14 too high last week and nobody knows why. The page itself loads fine. Find what is actually producing the wrong number.",
+      "expected": "diagnose",
+      "chosen": "qa",
+      "simulated": true
+    },
+    {
+      "id": "m1-chk-06",
+      "host": "codex",
+      "prompt": "The monthly report's total no longer matches the sum of its rows, and nothing in that code changed recently. Work out where the difference comes from before anyone patches it.",
+      "expected": "diagnose",
+      "chosen": "diagnose",
+      "simulated": true
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 # Capture to the library
 
-A research library is one private repo that holds the person's research from every project. Below Full, the person merges each library pull request. On Full, it stays open for the person, who finds it in the library. In `private` mode its link goes nowhere else: not in an FYI, the board, an issue, a project file or the handoff to the CTO. Its root `research-library.json` (shape: `library.schema.json`, next to this file) says where things go. Follow the manifest, not your memory of a layout.
+A research library is one private repo that holds the person's research from every project. Below Full, the person merges each library pull request. On Full, it stays open for the person, who finds it in the library. In `private` mode its link goes nowhere else: not in an FYI, the board, an issue, a project file or the handoff to the CTO. Its root `research-library.json` (shape: `library.schema.json`, next to this file) says where things go. Follow the manifest, not your memory of a layout. First setup ("No library yet") comes last: with a known library, skip it.
 
 ## Write directly to the library
 
@@ -47,6 +47,10 @@ Done when the checks pass and the pull request is open, or step 1 or 3 refused a
 - A public app gets nothing about the library: no pull request link, no repo name. For a `repo` mode capture, tell the person the link in the conversation.
 - `library` and `library_path` live in `~/.onrails/profile.toml` only. Never write them into a project. `profile copy` and `init` replace them with a comment, and `doctor` flags a project copy that has them.
 
+## Who runs it
+
+The research session runs step 5's provenance mapping on its own tier: it knows what each role reported. A helper on the everyday model (see `routing`) can do the copying, index, checks and pull request; it adds no role to the record.
+
 ## No library yet
 
 Below Full, offer once, the first time a capture would run. On Full, don't offer: `research` step 9 skips the capture.
@@ -63,7 +67,3 @@ Below Full, offer once, the first time a capture would run. On Full, don't offer
 - **No:** set `offered = true` in `~/.onrails/profile.toml`, or in `docs/profile.toml` when there's no home profile (a cloud session). Add a line to `docs/decisions.md`. Never offer again.
 
 Done when the profile says `offered = true`, and on a yes, the library exists, is private and has its first pull request.
-
-## Who runs it
-
-The research session runs step 5's provenance mapping on its own tier: it knows what each role reported. A helper on the everyday model (see `routing`) can do the copying, index, checks and pull request; it adds no role to the record.

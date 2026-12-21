@@ -1,0 +1,33 @@
+{
+  "release": "2026-12-02T00:00:00Z",
+  "repositories": [
+    {
+      "name": "synthetic-busy",
+      "observed": { "start": "2026-12-01T00:00:00Z", "end": "2026-12-03T00:00:00Z" },
+      "records": [
+        { "kind": "merged", "number": 1, "at": "2026-12-01T09:00:00Z" },
+        { "kind": "merged", "number": 2, "at": "2026-12-01T13:00:00Z" },
+        { "kind": "merged", "number": 3, "at": "2026-12-01T17:00:00Z" },
+        { "kind": "merged", "number": 4, "at": "2026-12-02T10:00:00Z" }
+      ]
+    },
+    {
+      "name": "synthetic-quiet",
+      "observed": { "start": "2026-12-01T00:00:00Z", "end": "2026-12-03T00:00:00Z" },
+      "records": [
+        { "kind": "merged", "number": 1, "at": "2026-12-01T11:00:00Z" },
+        { "kind": "merged", "number": 2, "at": "2026-12-02T14:00:00Z" }
+      ]
+    },
+    {
+      "name": "synthetic-day-one-only",
+      "observed": { "start": "2026-12-01T00:00:00Z", "end": "2026-12-02T00:00:00Z" },
+      "records": [
+        { "kind": "merged", "number": 1, "at": "2026-12-01T08:00:00Z" },
+        { "kind": "merged", "number": 2, "at": "2026-12-01T10:00:00Z" },
+        { "kind": "merged", "number": 3, "at": "2026-12-01T12:00:00Z" },
+        { "kind": "merged", "number": 4, "at": "2026-12-01T14:00:00Z" }
+      ]
+    }
+  ]
+}

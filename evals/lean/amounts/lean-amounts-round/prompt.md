@@ -1,0 +1,1 @@
+Usage is metered in tenths of a cent. Please fill in `chargeCents` in src/charges.mjs so it turns a usage total in tenths of a cent into the whole-cent charge we bill, following our money conventions.

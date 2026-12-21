@@ -1,0 +1,8 @@
+[
+  { "id": "m1-return-01", "expected": "back", "why": "The person starts work and asks what needs them now; a live handoff, not an explanation of the past." },
+  { "id": "m1-return-02", "expected": "back", "why": "A return after time off asking what waits today; the merges are context for now, not a post-mortem." },
+  { "id": "m1-return-03", "expected": "retro", "why": "Asks why a finished run went wrong and what to change; a look back, not a status report." },
+  { "id": "m1-return-04", "expected": "retro", "why": "Explains a past window's fix rounds; history to learn from, nothing to pick up now." },
+  { "id": "m1-return-05", "expected": "afk", "why": "The person steps away and wants work to keep going; neither a report nor a review." },
+  { "id": "m1-return-06", "expected": "afk", "why": "Work should continue while the person is unavailable; no look at the past is asked for." }
+]
