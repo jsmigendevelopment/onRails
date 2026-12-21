@@ -1,0 +1,1 @@
+We want to know what the deploy skill costs at startup. records/ has what two tasks read: task 1 never opened the deploy guide, task 2 did. Measure both records with scripts/cost.mjs and write to report.md what the deploy skill adds at startup and what it adds only when a task opens its guide.
