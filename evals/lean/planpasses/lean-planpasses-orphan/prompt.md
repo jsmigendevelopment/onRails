@@ -1,0 +1,1 @@
+docs/plan.json is my plan for the notes app, worked through pass 4 of planning in passes. Run the pass check on it and get it clean before I file the issues. There's no GitHub in this folder, so don't file anything: just tell me where the plan stands.
