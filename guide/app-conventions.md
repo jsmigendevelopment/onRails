@@ -2,7 +2,7 @@
 
 How the owner builds apps. These hold from day one, in every app the kit starts.
 
-[code-style.md](code-style.md) covers how code reads. This page covers how an app is put together: UI reuse, state, issues, imports, errors, loading, empty and error screens, UI layers, the API, money, time, the database, logs, analytics, OpenAPI, environment variables, translations, access control and the things that hurt to add later. The `build` skill follows it, the `pr-review` skill checks it, and a stack pack turns as much as it can into lint and the checks the local gate runs before each merge.
+[code-style.md](code-style.md) covers how code reads. This page covers how an app is put together. The `build` skill follows it, the `pr-review` skill checks it, and a stack pack turns as much as it can into lint and the checks the local gate runs before each merge.
 
 The examples name the default web stack (TanStack Start, TanStack Query, TanStack Router, Drizzle, Cloudflare). Another stack keeps the rule and swaps the library. Where a pick says "(until research confirms)", it's the mainstream choice and a `research` dossier may change it.
 
@@ -18,9 +18,9 @@ Building a screen:
 
 | You're placing or building | It goes | Read |
 |---|---|---|
-| A filter, sort, tab, search, the selected item, the page, a linkable dialog | **The URL** (typed search params), so it's shared and kept on refresh | [2](#2-state-lives-in-one-right-place) |
-| A draft value, an open menu, a hover: used by one component and its children | **Component state** (`useState` or `useReducer`), the default | [2](#2-state-lives-in-one-right-place) |
-| Server data, form state, a table's state, a store | TanStack Query, TanStack Form, TanStack Table, Zustand last | [2](#2-state-lives-in-one-right-place) |
+| A filter, sort, tab or search | **The URL**, kept on refresh | [2](#2-state-lives-in-one-right-place) |
+| A draft value, an open menu, a hover | **Component state**, lost on refresh | [2](#2-state-lives-in-one-right-place) |
+| Server data, form or table state, a store | Its library; a store last | [2](#2-state-lives-in-one-right-place) |
 | The same UI a third time | Extract it on the third use, not before. Search first | [1](#1-rule-of-three-for-ui) |
 | A route, view, section or component | Its UI layer | [7](#7-ui-layers-inside-a-module) |
 | Loading, empty and error screens | The shared states and skeletons | [6](#6-loading-empty-and-error-states-that-look-finished) |
