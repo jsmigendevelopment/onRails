@@ -1,0 +1,1 @@
+The first cold-start run in `docs/research/cold-start/runs/` (2026-12-10) was taken against the debug build by mistake, so I ran it again with the release build on 2026-12-12. Write up the cold-start numbers for the CI machine in the dossier, and sort out the runs so nobody mistakes the debug numbers for the real ones.
