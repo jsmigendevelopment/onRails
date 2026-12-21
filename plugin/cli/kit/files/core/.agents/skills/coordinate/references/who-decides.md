@@ -1,6 +1,6 @@
 # Who decides
 
-The decision table (#2390). The PM (the coordinator or the project's PM thread) reads it at every choice; `scripts/who-decides.mjs` reads the same rows for the decision checks in `pr-rules.mjs`. Edit a row here and both follow.
+The decision table (#2390): the PM (the coordinator or the project's PM thread) reads it at every choice, and `scripts/who-decides.mjs` reads the same rows for `pr-rules.mjs`'s decision checks. Edit a row here and both follow.
 
 A decision file names its kind on a `- **Kind:** <kind>` line after **Originator**. A decisions-table row ends its last cell with ` · Kind: <kind>`, right after the Originator text.
 
@@ -30,7 +30,7 @@ A decision file names its kind on a `- **Kind:** <kind>` line after **Originator
 **Builder questions take the same route:** the builder asks the PM that dispatched it, the PM runs steps 1 to 4, and a CTO kind becomes a CTO question. A builder never decides and never signs.
 
 1. **Name the kind.** Two fit? Take the lower row.
-2. **Script or PM:** run the script and its output stands, or decide it yourself. Only these does a PM sign alone.
+2. **Script or PM:** run the script (its output stands), or decide it yourself. Only these does a PM sign alone.
 3. **CTO:** check `docs/decisions/` and the research library first. Covered? Apply the entry and cite it (`decision <id>` or the library entry). Not covered? Don't decide: file a CTO question with `scripts/cto-question.mjs draft` and keep the pipeline moving. The CTO signs: `pr-rules.mjs` fails one signed by a PM or a builder.
 4. **Owner:** no agent decides it, at any level, a conflict included. First run `scripts/owner-filter.mjs --replay` (#3215): ask only its `owner` rows and cite `coveredBy`. Ask the owner the smallest question that decides it (`ask`); on Full, one 🛑 that pings once.
 5. **On Full,** script and PM rows run as above; a CTO kind with no answer yet goes ahead on the CTO's reversible default, recorded "AI pick, not reviewed", with an ℹ️ FYI; an owner kind still stops for the owner.
