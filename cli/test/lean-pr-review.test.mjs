@@ -248,3 +248,56 @@ test("AC-12181917-2: WHEN the agent handles a first review with neither assignme
     assert.ok(bytes < BEFORE_2738_BYTES, `${kit} entry is smaller: ${BEFORE_2738_BYTES} B before, ${bytes} B after`);
   }
 });
+
+// #2742 slice 1: check 8's full path list loads from references/instruction-files.md when the diff touches agent rules
+// or check code. The entry keeps the trigger and the verdict rule (below Full the person, on Full the review and guard).
+const INSTR = "references/instruction-files.md";
+// The entry file's UTF-8 size before #2742 slice 1, on both targets.
+const BEFORE_2742_BYTES = 20805;
+const PATHS = ["`AGENTS.md`", "`CLAUDE.md`", "`.agents/`", "`.claude/`", "`.codex/`", "`.github/`"];
+const CHECK_CODE = "a check file the guard protects: lint, type, test or budget config, or a check script. The full list is in `../../automation/references/full.md`.";
+const VERDICT_RULE = "Below Full, that needs the person. On Full, the code review and the local guard decide it";
+const step8 = (entry) => entry.split("\n8. ")[1]?.split("\n\n## Verdict")[0] ?? "";
+
+test("AC-12182011-1: WHEN a worker reads pr-review without the special task THEN its initial SKILL.md uses fewer bytes and omits the full walkthrough", () => {
+  const dir = tmp();
+  assert.equal(init(dir, { kitDir: coreKitDir, home: tmp(), log: logger() }), 0);
+  const entries = [];
+  for (const kit of [".agents/skills", ".claude/skills"]) {
+    const entry = read(dir, `${kit}/pr-review/SKILL.md`);
+    entries.push(entry);
+    const step = step8(entry);
+    // The trigger stays: one line in step 8 that fires on agent rules or a check file and loads the reference.
+    assert.match(step, /^\*\*Instruction files:\*\* diff touches agent rules or a check file the guard protects \(`\.\.\/automation\/references\/full\.md`\)\? Read `references\/instruction-files\.md`/, `${kit} keeps the step 8 trigger`);
+    assert.equal(step.split("\n").length, 1, `${kit} step 8 is one line`);
+    // The full path list and the check-code case are not inline, so there is no second copy.
+    for (const p of PATHS) assert.ok(!step.includes(p), `${kit} step 8 holds no inline ${p}`);
+    assert.ok(!entry.includes("lint, type, test or budget config"), `${kit} entry holds no inline check-code list`);
+    assert.ok(!entry.includes("with the weakening review standing in for the person"), `${kit} entry holds no inline weakening clause`);
+    const bytes = Buffer.byteLength(entry, "utf8");
+    assert.ok(bytes < BEFORE_2742_BYTES, `${kit} entry is smaller: ${BEFORE_2742_BYTES} B before, ${bytes} B after`);
+  }
+  assert.equal(entries[0], entries[1], "both kit copies install the same entry");
+});
+
+test("AC-12182011-2: WHEN a changed path matches one of check 8's protected classes THEN the entry point routes to readable instructions preserving the full path trigger set, check-code case and original verdict criteria", () => {
+  const dir = tmp();
+  assert.equal(init(dir, { kitDir: coreKitDir, home: tmp(), log: logger() }), 0);
+  for (const kit of [".agents/skills", ".claude/skills"]) {
+    const entry = read(dir, `${kit}/pr-review/SKILL.md`);
+    // The verdict criteria stay inline as a mandatory step, and the Needs-the-person line still names instruction files.
+    assert.ok(step8(entry).includes(VERDICT_RULE), `${kit} step 8 keeps the verdict rule inline`);
+    assert.match(entry, /or when the diff touches the instruction files\. On Full it's no/, `${kit} Verdict keeps the instruction-file person rule`);
+    // The References table indexes the reference for step 8 only.
+    const references = entry.split("## References")[1] ?? "";
+    assert.match(references, new RegExp(`^\\| \`${INSTR.replace(".", "\\.")}\` \\| The diff touches agent rules or a check file \\(step 8\\)`, "m"), `${kit} indexes ${INSTR}`);
+    // The pointer resolves in the installed kit, and the reference carries every path class and the verdict criteria.
+    assert.ok(exists(dir, `${kit}/pr-review/${INSTR}`), `${kit}/pr-review/${INSTR} is installed`);
+    const ref = read(dir, `${kit}/pr-review/${INSTR}`);
+    for (const p of PATHS) assert.ok(ref.includes(p), `${kit} reference names ${p}`);
+    assert.ok(ref.includes(CHECK_CODE), `${kit} reference keeps the check-code case`);
+    assert.ok(ref.includes(`${VERDICT_RULE}, with the weakening review standing in for the person`), `${kit} reference keeps the original verdict criteria`);
+    // Its link to the guard's list resolves from the reference's own folder.
+    assert.ok(exists(dir, `${kit}/automation/references/full.md`), `${kit} the guard list the reference links is installed`);
+  }
+});

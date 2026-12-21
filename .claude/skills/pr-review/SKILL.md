@@ -62,7 +62,7 @@ You did not write this code. Judge only the **issue, the diff and the check resu
    - [ ] **Issue link:** the branch is `feat/<n>-...` or `fix/<n>-...`, and the body says `Closes #<n>`, unless it's labelled `no-issue`. Reading the body for this one line is fine.
    - **Diff includes app code** (source, UI, routes, API, schema, migrations, or env or config the app reads)? Read `references/app-conventions-checklist.md` and check each line there against the guide for the stack in `docs/stack.md`'s Backend row (TypeScript or Go). A diff of docs, instruction files or issue templates only skips it.
 7. **Bugs:** edge cases, errors, empty states, off-by-one errors, races.
-8. **Instruction files:** if the diff touches `AGENTS.md`, `CLAUDE.md`, `.agents/`, `.claude/`, `.codex/` or `.github/`, or a check file the guard protects (lint, type, test or budget config, a check script: the list is in `../automation/references/full.md`), say so. Below Full, that needs the person. On Full, the code review and the local guard decide it, with the weakening review standing in for the person (`automation`'s `references/full.md`).
+8. **Instruction files:** diff touches agent rules or a check file the guard protects (`../automation/references/full.md`)? Read `references/instruction-files.md` for the paths, and say so. Below Full, that needs the person. On Full, the code review and the local guard decide it.
 
 ## Verdict
 
@@ -116,5 +116,6 @@ Load a file only when its row fits.
 |---|---|
 | `references/acceptance-evidence.md` | You check `auto` acceptance evidence (step 1) or would say a test fails on main: the AC record, the proof standard and `red-on-main.mjs`. |
 | `references/app-conventions-checklist.md` | The diff includes app code (step 6): the stack's app convention lines. |
+| `references/instruction-files.md` | The diff touches agent rules or a check file (step 8): the paths and the Full rule. |
 | `references/review-posting.md` | You prepare a normal-lane verdict: its findings format, example and posting check. |
 | `references/verdict-assignments.md` | You re-review a merge commit or write a weakening verdict: the merge sha and `Checks:` line example, and the separate and combined weakening formats. |
