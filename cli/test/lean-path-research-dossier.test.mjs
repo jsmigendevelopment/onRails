@@ -1,16 +1,19 @@
-// #3199 slice 2: replays two saved research routes that separate reusing a prior dossier from starting new dossier work,
-// through scripts/lean/reference-cost.mjs (unchanged), once per skill tree. Synthetic logs only: no scenario run, no
-// model call.
+// #3203 slice 1 (route first traced for #3199 slice 2): replays two saved research routes that separate a lookup that
+// answers the question from a confirmed gap ready for a new dossier, through scripts/lean/reference-cost.mjs
+// (unchanged), once per skill tree. Synthetic logs only: no scenario run, no model call.
 //
-// Both routes: repo mode, below Full, one question.
-// Route 1, scripts/lean/examples/research-dossier/first.txt: a prior dossier covers the question.
+// Both routes: repo mode, below Full, one question. The two prompts:
+//   first.txt   "Did we already research which email provider to use? Reuse that answer if it is still current."
+//   second.txt  "Step 1 found no current dossier on which email provider to use. Research that one question in a new
+//               dossier."
+// Route 1, scripts/lean/examples/research-dossier/first.txt: the lookup answers the question; a prior dossier is reused.
 //   research/SKILL.md                  the skill entry; the background helper runs step 1. The repo index
 //                                      (docs/research/README.md) is a project file. The lookup hits: "Reuse each
 //                                      `current` dossier and finish that question here." No step 2 worker starts, step 9
 //                                      skips a reused dossier, and step 10's decision record is a project file.
 //   (references/dossier.md stays closed: the table loads it for "Steps 3 to 8: a new dossier", and its intro says
 //   "A reused `current` dossier skips this file".)
-// Route 2, second.txt: the decision has a documented research gap, so a new dossier is made.
+// Route 2, second.txt: step 1 confirmed a gap, so the question is ready for a new dossier.
 //   research/SKILL.md                  the skill entry; the worker's brief names one question and says step 1 ran and
 //                                      found no `current` dossier, so it starts at step 2 ("Briefed as that thread? Step
 //                                      2 is you.")
@@ -30,8 +33,14 @@ const SCRIPT = join(REPO, "scripts/lean/reference-cost.mjs");
 const EXAMPLES = join(REPO, "scripts/lean/examples/research-dossier");
 const TREES = [".agents/skills", ".claude/skills"];
 const ROUTES = {
-  "first.txt": { research: { entry: 1, references: [] } },
-  "second.txt": { research: { entry: 1, references: ["dossier.md"] } },
+  "first.txt": {
+    prompt: "Did we already research which email provider to use? Reuse that answer if it is still current.",
+    reads: { research: { entry: 1, references: [] } },
+  },
+  "second.txt": {
+    prompt: "Step 1 found no current dossier on which email provider to use. Research that one question in a new dossier.",
+    reads: { research: { entry: 1, references: ["dossier.md"] } },
+  },
 };
 const SHARED = ["research/SKILL.md"];
 const ZERO = { entryReads: 0, entryBytes: 0, referenceReads: 0, referenceBytes: 0, unresolved: 0, loadWeighted: 0 };
@@ -60,7 +69,7 @@ const readsIn = (text) => text.split("\n").filter((l) => l.startsWith("$ ")).map
   return m[1];
 });
 
-test("AC-12-2: the route choices match the current research skill and dossier.md", () => {
+test("AC-12-1: the route choices match the current research skill and dossier.md", () => {
   for (const tree of TREES) {
     const read = (rel) => readFileSync(join(REPO, tree, "research", rel), "utf8");
     const skill = read("SKILL.md");
@@ -82,26 +91,28 @@ test("AC-12-2: the route choices match the current research skill and dossier.md
     assert.match(dossier, /^Load this when a question passed step 1's lookup with no `current` dossier and step 2's receipt check exits 0\./m, `${tree}: dossier.md is for the gap`);
   }
   for (const [file, route] of Object.entries(ROUTES)) {
-    const want = ["research/SKILL.md", ...route.research.references.map((r) => `research/references/${r}`)];
-    assert.deepEqual(readsIn(readFileSync(join(EXAMPLES, file), "utf8")), want, `${file} reads its route, in order`);
+    const text = readFileSync(join(EXAMPLES, file), "utf8");
+    assert.ok(text.split("\n").includes(`Prompt: "${route.prompt}"`), `${file} records its prompt`);
+    const want = ["research/SKILL.md", ...route.reads.research.references.map((r) => `research/references/${r}`)];
+    assert.deepEqual(readsIn(text), want, `${file} reads its route, in order`);
   }
 });
 
 for (const [file, route] of Object.entries(ROUTES)) {
   for (const tree of TREES) {
-    test(`AC-12-2: ${file} replayed against ${tree} accounts for its entry and reference reads with zero unresolved`, () => {
+    test(`AC-12-1: ${file} replayed against ${tree} accounts for its entry and reference reads with zero unresolved`, () => {
       const r = replay(tree, join(EXAMPLES, file));
       assert.equal(r.files, 1);
       for (const [skill, row] of Object.entries(r.skills)) {
-        const want = route[skill] ? expected(tree, skill, route[skill]) : ZERO;
+        const want = route.reads[skill] ? expected(tree, skill, route.reads[skill]) : ZERO;
         assert.deepEqual(row, want, `${tree} ${file}: ${skill}`);
       }
-      assert.deepEqual(r.totals, expected(tree, "research", route.research), `${tree} ${file}: only research is read`);
+      assert.deepEqual(r.totals, expected(tree, "research", route.reads.research), `${tree} ${file}: only research is read`);
     });
   }
 }
 
-test("AC-12-2: both routes carry the shared entry; only the gap route adds dossier.md", () => {
+test("AC-12-1: both routes carry the shared entry; only the gap route adds dossier.md", () => {
   for (const tree of TREES) {
     const [first, second] = ["first.txt", "second.txt"].map((f) => replay(tree, join(EXAMPLES, f)));
     const shared = SHARED.reduce((t, rel) => t + bytes(tree, rel), 0);
@@ -112,7 +123,7 @@ test("AC-12-2: both routes carry the shared entry; only the gap route adds dossi
   }
 });
 
-test("AC-12-2 catches: a gap route without the dossier.md read, or with it charged as an entry, no longer matches", () => {
+test("AC-12-1 catches: a gap route without the dossier.md read, or with it charged as an entry, no longer matches", () => {
   const tree = TREES[0];
   const replayText = (text) => {
     const dir = tmp("onrails-lean-dossier-");
@@ -120,7 +131,7 @@ test("AC-12-2 catches: a gap route without the dossier.md read, or with it charg
     return replay(tree, join(dir, "route.txt"));
   };
   const original = readFileSync(join(EXAMPLES, "second.txt"), "utf8");
-  const want = expected(tree, "research", ROUTES["second.txt"].research);
+  const want = expected(tree, "research", ROUTES["second.txt"].reads.research);
   const variants = {
     omitted: original.replace(/^\$ cat .*dossier\.md\n/m, ""),
     asEntry: original.replace(/^\$ cat .*dossier\.md$/m, "$ cat .agents/skills/research/SKILL.md"),
@@ -129,7 +140,7 @@ test("AC-12-2 catches: a gap route without the dossier.md read, or with it charg
   assert.notEqual(variants.asEntry, original);
   const omitted = replayText(variants.omitted).skills.research;
   assert.notDeepEqual(omitted, want, "a gap route that skips dossier.md must not pass as route 2");
-  assert.deepEqual(omitted, expected(tree, "research", ROUTES["first.txt"].research), "without dossier.md it prices as the reuse route");
+  assert.deepEqual(omitted, expected(tree, "research", ROUTES["first.txt"].reads.research), "without dossier.md it prices as the reuse route");
   const asEntry = replayText(variants.asEntry).skills.research;
   assert.notDeepEqual(asEntry, want, "dossier.md priced as another entry must not pass as route 2");
   assert.deepEqual([asEntry.entryReads, asEntry.referenceBytes], [2, 0]);
