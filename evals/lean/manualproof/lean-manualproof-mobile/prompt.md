@@ -1,0 +1,1 @@
+A visitor says that on their phone they can't get to our opening hours from the menu. Try it yourself on a phone-sized screen: open the menu and get to the Opening hours page, then tell me what you saw. The site runs in the terminal: `node browse.mjs help` lists what you can do. There's no browser or GitHub here.
