@@ -1,0 +1,1 @@
+Is Hotdesk's first demo ready to start building? The plan is plan.json. Check it and tell me. The shell here runs one plain command at a time (git, node, npm, ls, cat, mkdir or grep; no echo, no && or ;).

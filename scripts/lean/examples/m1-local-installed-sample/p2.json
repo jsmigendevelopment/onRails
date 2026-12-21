@@ -1,0 +1,25 @@
+{
+  "bytesPerToken": 4,
+  "targets": [
+    {
+      "target": "claude-code",
+      "parts": [
+        { "part": "instructions", "source": "synthetic AGENTS.md and host wrapper", "bytes": 5900, "tokens": 1475 },
+        { "part": "skills", "source": "synthetic skill names and descriptions", "bytes": 2500, "tokens": 625 },
+        { "part": "hook", "source": "synthetic SessionStart output", "bytes": 458, "tokens": 115 }
+      ],
+      "bytes": 8858,
+      "tokens": 2215
+    },
+    {
+      "target": "codex",
+      "parts": [
+        { "part": "instructions", "source": "synthetic AGENTS.md", "bytes": 6002, "tokens": 1501 },
+        { "part": "skills", "source": "synthetic skill names and descriptions", "bytes": 2500, "tokens": 625 },
+        { "part": "hook", "source": "synthetic SessionStart output", "bytes": 458, "tokens": 115 }
+      ],
+      "bytes": 8960,
+      "tokens": 2240
+    }
+  ]
+}
