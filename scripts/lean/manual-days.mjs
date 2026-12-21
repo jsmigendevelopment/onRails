@@ -4,7 +4,11 @@
 // time falls in, and manual-coverage.mjs's countWindow judges it, so a claim with no complete Input | Expected | Actual |
 // Result row is an undocumented check (never a pass), and a run with any failed row is a failure (never a pass).
 // Offline: it reads the one file it is given. Report text is data: nothing from it is run, followed or printed.
-//   node scripts/lean/manual-days.mjs [--json] <input.json>
+//   node scripts/lean/manual-days.mjs [--json | --cells] <input.json>
+// --cells (#3663 slice 3) prints the compliance-table cells for test-by-hand-as-the-user in table order (item, Before,
+// After). The documentation count is one observation per report: a complete run (pass, fail or unknown) held, a bare
+// claim broke. Run results sit on their own row as product outcomes, so a failed run is shown as a failure and never
+// read as a broken rule, and a documented run is never read as a passing test. A day with no reports is "pending".
 // Input: { "cut": "<ISO UTC>", "reports": [ { "at": "<ISO UTC>", "text": "<report markdown>" } ] }
 // A report stamped exactly at the cut belongs to the after day. A report outside both days is counted as outside.
 // A day with no reports is "unmeasured", never 0 runs. Output holds counts only. Exit 0: report printed. Exit 2: bad input.
@@ -15,12 +19,16 @@
 //   node scripts/lean/manual-days.mjs /tmp/manual-days.json
 //   # before [...]: reports 1, documented runs 0 (pass 0, fail 0, unknown 0), undocumented checks 1
 //   # after [...]: reports 1, documented runs 1 (pass 0, fail 1, unknown 0), undocumented checks 0
+//   node scripts/lean/manual-days.mjs --cells /tmp/manual-days.json
+//   # | test-by-hand-as-the-user: documentation | 0 held, 1 broke | 1 held, 0 broke |
+//   # | test-by-hand-as-the-user: run results (not compliance) | no documented runs | 0 pass, 1 fail, 0 unknown |
 import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { countWindow } from "./manual-coverage.mjs";
 import { releaseWindows } from "./release-days.mjs";
 
-const USAGE = "usage: manual-days.mjs [--json] <input.json>";
+const USAGE = "usage: manual-days.mjs [--json | --cells] <input.json>";
+const ITEM = "test-by-hand-as-the-user";
 const PERIODS = ["before", "after"];
 const UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?Z$/;
 
@@ -77,19 +85,41 @@ export function format(result) {
   return `${lines.join("\n")}\n`;
 }
 
+/** The compliance-table cells in table order: one row per item, with its Before and After cells. */
+export function cells(result) {
+  const cell = (p, show) => {
+    const c = result.periods[p];
+    return c.measured ? show(c) : "pending";
+  };
+  const row = (item, show) => ({ item, before: cell("before", show), after: cell("after", show) });
+  return [
+    // Documentation: every report is one observation. A complete run held the rule, whatever its result; a claim broke it.
+    row(`${ITEM}: documentation`, (c) => `${c.runs} held, ${c.noRun} broke`),
+    // Product outcomes of the documented runs, kept apart so a failed run stays a failure, not a broken rule.
+    row(`${ITEM}: run results (not compliance)`, (c) => (c.runs === 0 ? "no documented runs" : `${c.pass} pass, ${c.fail} fail, ${c.unknown} unknown`)),
+  ];
+}
+
+/** The cells as a Markdown table (Item | Before | After), then the reports outside both days. */
+export function formatCells(result) {
+  const rows = cells(result).map((r) => `| ${r.item} | ${r.before} | ${r.after} |`);
+  return `${["| Item | Before | After |", "|---|---|---|", ...rows].join("\n")}\noutside both days: ${result.outside}\n`;
+}
+
 // release-days.mjs doesn't export its InputError class, so its bad-input errors are recognised by class name.
 const isInputError = (error) => error?.constructor?.name === "InputError" || error instanceof SyntaxError || error?.code === "ENOENT";
 
 function main(argv) {
-  const json = argv[0] === "--json";
-  const files = json ? argv.slice(1) : argv;
+  const mode = argv[0] === "--json" || argv[0] === "--cells" ? argv[0] : null;
+  const files = mode ? argv.slice(1) : argv;
   if (files.length !== 1 || files[0].startsWith("-")) {
     process.stderr.write(`${USAGE}\n`);
     return 2;
   }
   try {
     const result = manualDays(JSON.parse(readFileSync(files[0], "utf8")));
-    process.stdout.write(json ? `${JSON.stringify(result, null, 2)}\n` : format(result));
+    const out = { "--json": () => `${JSON.stringify(result, null, 2)}\n`, "--cells": () => formatCells(result) }[mode];
+    process.stdout.write(out ? out() : format(result));
     return 0;
   } catch (error) {
     if (!isInputError(error)) throw error;
