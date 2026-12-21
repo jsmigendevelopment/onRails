@@ -1,0 +1,2 @@
+$ cat .agents/docs/demo/GUIDE.md
+$ cat .agents/docs/demo/GUIDE.md
