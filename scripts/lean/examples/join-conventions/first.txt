@@ -1,0 +1,2 @@
+$ cat .agents/skills/join/SKILL.md
+$ cat .agents/skills/join/references/automation-choice.md

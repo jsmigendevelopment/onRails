@@ -39,6 +39,16 @@ Status: `outline`, `building`, `gate`, `done`; one pass `building` at a time. Ov
 
 Pass 1 done = **MVP reached.** Pass 3 done = **v1 ready on the test site.** Neither is launch. Launch is the person's call.
 
+## Next goal: one revocable outline
+
+<!-- Blank until the current pass's risky journey works on main. Then one row at most, from docs/next-goal.md: the
+     successor, and what throws it away. A second candidate replaces this row or waits for the gate: never a second row.
+     It assigns no steps, issues or builders; the gate revalidates it first (the pyramid guide, "The next-goal note"). -->
+
+| Successor | Starts when | Discard if | Steps |
+|---|---|---|---|
+|  | the risky journey works on main |  | none until the gate |
+
 ## Current pass: steps
 
 <!-- Only the building pass. One row per step, in build order; a step is one issue and one pull request.
