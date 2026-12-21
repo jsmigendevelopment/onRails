@@ -1,0 +1,2 @@
+{"v":1,"issue":3892,"command":"node evals/run.mjs --dry-run --scenarios-dir evals/lean/componentuse --scenario lean-componentuse-existing","exit_code":0,"seconds":0.036,"sha":"5de1fd5df16b6ef43dfd8bf583b639ff8d679fb7","artifacts":{},"at":"2026-12-21T11:16:22.713Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":3892,"command":"node --test evals/test/lean-componentuse-existing.test.mjs","exit_code":0,"seconds":4.059,"sha":"5de1fd5df16b6ef43dfd8bf583b639ff8d679fb7","artifacts":{},"at":"2026-12-21T11:16:32.389Z","tool":"evidence.mjs 1"}
