@@ -6,8 +6,13 @@
 // parse; it then counts as with or without findings. A disabled rule, a missing result or a fatal parse error is no
 // clean observation. release-days.mjs sets the half-open days around the cut, [cut - 24h, cut) and [cut, cut + 24h).
 // It reads only its input file.
-//   node scripts/lean/pack-lint-days.mjs [--json] <input.json>
+//   node scripts/lean/pack-lint-days.mjs [--json | --cells] <input.json>
 //   e.g. node scripts/lean/pack-lint-days.mjs --json pack-lint-days.json
+// --cells (#3663 slice 2) prints the compliance-table cells for stack-tanstack-start in table order (item, Before,
+// After), one row per rule. Each covered run is one observation of that rule, however many findings it has: a run
+// without findings held, a run with findings broke. These are per-rule observations, never proof for the whole pack.
+// A day is "pending" for a rule unless every run covered it (a disabled rule, a missing result or a parse error leaves
+// it pending); the runs that did not cover the rule sit on their own row by reason, so a blank day never looks clean.
 // Input: { "cut": "<ISO UTC>", "runs": [{ "at": "<ISO UTC run time>", "config": { "rules": { "<rule id>": <severity> } },
 //   "eligible": ["<file>", ...], "results": [ ...ESLint JSON... ] }] }. A severity is 0-2, "off"/"warn"/"error" or an
 // array starting with one. An eligible file matches a result whose path is the same or ends in "/<file>".
@@ -18,7 +23,8 @@ import { fileURLToPath } from "node:url";
 import pack from "../../stacks/tanstack-start/eslint-rules.js";
 import { releaseWindows } from "./release-days.mjs";
 
-const USAGE = "usage: pack-lint-days.mjs [--json] <input.json>";
+const USAGE = "usage: pack-lint-days.mjs [--json | --cells] <input.json>";
+const ITEM = "stack-tanstack-start";
 const UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?Z$/;
 const PERIODS = ["before", "after"];
 const REASONS = ["disabled", "missing", "fatal"];
@@ -155,16 +161,40 @@ export function format(result) {
   return lines.join("\n");
 }
 
+/** The compliance-table cells in table order: per rule, its observation row then its not-covered row. */
+export function cells(result) {
+  const rows = [];
+  for (const [id, r] of Object.entries(result.rules)) {
+    const row = (item, show) => ({ item, before: show(r.before), after: show(r.after) });
+    rows.push(
+      // One observation per covered run, not per finding. Only a day every run covered is scored; else pending.
+      row(`${ITEM}: ${id} (per-rule lint runs, not the whole pack)`, (p) =>
+        p.coverage === "complete" ? `${p.withoutFindings} held, ${p.withFindings} broke` : "pending"),
+      // Runs that observed nothing for this rule: absent evidence, kept visible and never read as held.
+      row(`${ITEM}: ${id} not covered (not compliance)`, (p) =>
+        p.runs ? `${p.notCovered.disabled} disabled, ${p.notCovered.missing} missing, ${p.notCovered.fatal} fatal` : "no runs"),
+    );
+  }
+  return rows;
+}
+
+/** The cells as a Markdown table (Item | Before | After), then the runs outside both days. */
+export function formatCells(result) {
+  const rows = cells(result).map((r) => `| ${r.item} | ${r.before} | ${r.after} |`);
+  return `${["| Item | Before | After |", "|---|---|---|", ...rows].join("\n")}\noutside both days: runs ${result.outside}\n`;
+}
+
 function main(argv) {
-  const json = argv[0] === "--json";
-  const files = json ? argv.slice(1) : argv;
+  const mode = argv[0] === "--json" || argv[0] === "--cells" ? argv[0] : null;
+  const files = mode ? argv.slice(1) : argv;
   if (files.length !== 1 || files[0].startsWith("-")) {
     process.stderr.write(`${USAGE}\n`);
     return 2;
   }
   try {
     const result = packLintDays(JSON.parse(readFileSync(files[0], "utf8")));
-    process.stdout.write(json ? `${JSON.stringify(result, null, 2)}\n` : format(result));
+    const out = { "--json": () => `${JSON.stringify(result, null, 2)}\n`, "--cells": () => formatCells(result) }[mode];
+    process.stdout.write(out ? out() : format(result));
     return 0;
   } catch (error) {
     if (!(error instanceof InputError || error instanceof SyntaxError || error?.code === "ENOENT")) throw error;

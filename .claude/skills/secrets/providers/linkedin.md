@@ -3,7 +3,7 @@
 Last checked: 2026-11-23. Official docs:
 - https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/linkedin/
 
-How: read from Cloudflare's public docs repo (`cloudflare/cloudflare-docs`, commit of 2026-11-22). LinkedIn's own docs (learn.microsoft.com/linkedin) were blocked here and their docs repo wasn't reachable, so the LinkedIn steps are as Cloudflare documents them. `[V]` = matches that source. `[U]` = not checked.
+How: read from Cloudflare's public docs repo (`cloudflare/cloudflare-docs`, commit of 2026-11-22). LinkedIn's own docs were blocked here, so the LinkedIn steps are as Cloudflare documents them. `[V]` = matches that source. `[U]` = not checked.
 
 **What it's for.** A "Sign in with LinkedIn" button on the Access page. Fills, in `.env.cloudflare.local` (git-ignored):
 
@@ -12,9 +12,9 @@ ACCESS_LINKEDIN_CLIENT_ID=
 ACCESS_LINKEDIN_CLIENT_SECRET=
 ```
 
-You need your **team domain**: `<team>.cloudflareaccess.com` (setup-cloudflare prints it). You also need a **LinkedIn Page** (a company page) and a logo image.
+You need your **team domain**: `<team>.cloudflareaccess.com` (setup-cloudflare prints it). You also need a **LinkedIn Page** (a company page) and a logo image: the app can't be made without them.
 
-**For `pnpm connect`.** The block below tells the script which names this file fills, where each one goes and which page to open. The steps stay in the sections below; the script prints them short. Format: the `secrets` skill.
+**For `pnpm connect`.** The block below names what this file fills, where each goes and the page to open. Format: the `secrets` skill.
 
 ```json connect
 {
@@ -31,7 +31,7 @@ You need your **team domain**: `<team>.cloudflareaccess.com` (setup-cloudflare p
 
 ## Make each key
 
-For an agent driving the browser once the person has signed in (`secrets`, "Keys on Full"). Open the page and fill in what the row says. The button that makes or shows a secret value, and any code after it, are the person's. `[V]` = checked against LinkedIn's and Cloudflare's docs on 2026-11-26. It needs a **LinkedIn Page** and a logo.
+For an agent driving the browser after the person signs in (`secrets`, "Keys on Full"). Open the page and fill in what the row says. The button that makes or shows a secret value, and any code after it, are the person's. `[V]` = checked against LinkedIn's and Cloudflare's docs on 2026-11-26.
 
 | Variable | Open | Pick |
 |---|---|---|
@@ -55,6 +55,5 @@ Free. `[U]`, not checked on LinkedIn's site.
 
 ## Why / if it goes wrong
 
-- **No LinkedIn Page:** the app can't be made without one. Make a page first.
-- **Sign-in fails with a scope error:** the OpenID Connect product wasn't granted yet. Check the **Products** tab.
+- **Sign-in fails with a scope error:** the OpenID Connect product (step 2) isn't granted yet. Check the **Products** tab.
 - **Redirect error:** the URL in step 3 isn't exact.
