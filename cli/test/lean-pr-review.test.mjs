@@ -151,3 +151,100 @@ test("AC-2626-1: WHEN the installed pr-review entry is inspected for an issue te
     assert.ok(bytes < BEFORE_2626_BYTES, `${kit} entry is smaller: ${BEFORE_2626_BYTES} B before, ${bytes} B after`);
   }
 });
+
+// #2738 slice 2: the merge-commit re-review example and the separate and combined weakening verdict formats load from
+// references/verdict-assignments.md only when the brief assigns one. The entry keeps the mandatory stops, the trigger
+// for both kinds of verdict, independent review and head matching.
+const ASSIGN = "references/verdict-assignments.md";
+// The entry file's UTF-8 size before #2738 slice 2, on both targets.
+const BEFORE_2738_BYTES = 20805;
+const ASSIGN_TRIGGER = "**A second verdict or a weakening verdict to write?**";
+
+function assignmentEntry(dir, kit) {
+  const entry = read(dir, `${kit}/pr-review/SKILL.md`);
+  const verdict = entry.split("\n## Verdict\n")[1]?.split("\n## References\n")[0] ?? "";
+  return { entry, verdict };
+}
+
+test("AC-12181917-1: WHEN a merge commit needs a second verdict or the reviewer must supply a weakening verdict THEN the installed skill points to the merge SHA and Checks line example plus the separate and combined weakening verdict formats", () => {
+  const dir = tmp();
+  assert.equal(init(dir, { kitDir: coreKitDir, home: tmp(), log: logger() }), 0);
+  for (const kit of [".agents/skills", ".claude/skills"]) {
+    const { entry, verdict } = assignmentEntry(dir, kit);
+
+    // Every reference the entry indexes, or the Verdict section names, resolves in the installed kit.
+    const references = entry.split("\n## References\n")[1] ?? "";
+    const indexed = [...references.matchAll(/^\| `(references\/[^`]+\.md)` \|/gm)].map((m) => m[1]);
+    const named = [...verdict.matchAll(/`(references\/[^`]+\.md)`/g)].map((m) => m[1]);
+    assert.ok(named.includes(ASSIGN), `${kit} Verdict section names ${ASSIGN}`);
+    for (const path of new Set([...indexed, ...named])) assert.ok(exists(dir, `${kit}/pr-review/${path}`), `${kit} ${path} resolves`);
+
+    // The trigger sits in the Verdict section, names all three assignments and loads the reference.
+    const trigger = verdict.split("\n").filter((line) => line.includes(ASSIGN_TRIGGER));
+    assert.equal(trigger.length, 1, `${kit} has one assignment trigger in the Verdict section`);
+    assert.ok(trigger[0].includes(`read \`${ASSIGN}\``), `${kit} trigger loads ${ASSIGN}`);
+    assert.ok(trigger[0].includes("re-review of a merge commit"), `${kit} trigger fires on a merge commit re-review`);
+    assert.ok(trigger[0].includes("a brief as the weakening review"), `${kit} trigger fires on the separate weakening review`);
+    assert.ok(trigger[0].includes("**`docs/stack.md` says the one code review writes the weakening line**"), `${kit} trigger fires on the combined line`);
+    assert.match(references, new RegExp(`^\\| \`${ASSIGN.replace(".", "\\.")}\` \\| You re-review a merge commit or write a weakening verdict`, "m"), `${kit} indexes ${ASSIGN}`);
+
+    // The destination carries each step: the merge sha and Checks line example, then both weakening formats.
+    const ref = read(dir, `${kit}/pr-review/${ASSIGN}`);
+    const sections = ["## A re-review of a merge commit", "## The separate weakening review", "## The combined weakening line"];
+    let at = -1;
+    for (const heading of sections) {
+      const i = ref.indexOf(`\n${heading}\n`);
+      assert.ok(i > at, `${kit} reference has ${heading} in order`);
+      at = i;
+    }
+    const merge = ref.split(`\n${sections[0]}\n`)[1].split(`\n${sections[1]}\n`)[0];
+    assert.ok(merge.includes("both with the merge commit's full sha, never the old head's"), `${kit} merge section keeps the sha rule`);
+    const example = merge.match(/```md\n([\s\S]*?)\n```/)?.[1] ?? "";
+    const sha = "d".repeat(40);
+    assert.match(example, new RegExp(`^Code review: approve @ ${sha}$`, "m"), `${kit} example starts with the merge sha`);
+    assert.match(example, new RegExp(`^Checks: pass @ ${sha}$`, "m"), `${kit} example's Checks line starts its own line with the merge sha`);
+    const separate = ref.split(`\n${sections[1]}\n`)[1].split(`\n${sections[2]}\n`)[0];
+    assert.ok(separate.includes("Follow \"The weakening review\" in `../automation/references/full.md`: one question, then the exact pass or fail comment."), `${kit} separate format`);
+    assert.ok(separate.includes("so no label and no re-run"), `${kit} separate format keeps no label and no re-run`);
+    assert.ok(exists(dir, `${kit}/automation/references/full.md`), `${kit} the separate format's link resolves`);
+    const combined = ref.split(`\n${sections[2]}\n`)[1];
+    for (const kept of [
+      "you are it, on every pull request", "deleted tests, `package.json` check keys, `docs/stack.md`",
+      "**does this weaken, skip or delete any check or rule?**", "a raised budget, a lint rule turned off",
+      "right after the second line", "`Weakening review: pass @ <full head sha>` only on no, or when the issue asked for it",
+      "`Weakening review: fail @ <sha>` with the lines", "Never both",
+    ]) assert.ok(combined.includes(kept), `${kit} combined format keeps ${kept}`);
+  }
+});
+
+test("AC-12181917-2: WHEN the agent handles a first review with neither assignment THEN the default read omits the detailed walkthrough and retains all mandatory stops, the triggers for both types of verdict, independent review and head matching", () => {
+  const dir = tmp();
+  assert.equal(init(dir, { kitDir: coreKitDir, home: tmp(), log: logger() }), 0);
+  for (const kit of [".agents/skills", ".claude/skills"]) {
+    const { entry, verdict } = assignmentEntry(dir, kit);
+
+    // Retained: mandatory stops, independent review, head matching and the trigger for both kinds of verdict.
+    assert.match(verdict, /^\*\*Mandatory stops\.\*\* Mandatory stops always block/m, `${kit} keeps the mandatory stops`);
+    assert.ok(verdict.includes("items on the always-stop list in `AGENTS.md`"), `${kit} keeps the always-stop items`);
+    assert.ok(entry.includes("You did not write this code."), `${kit} keeps independent review`);
+    assert.ok(verdict.includes("`merge-ready.mjs` merges only on an approval whose run is none of the builder runs"), `${kit} keeps the independent run rule`);
+    assert.ok(verdict.includes("The first line is `Code review: approve @ <commit sha>` or `Code review: request changes @ <commit sha>`."), `${kit} keeps the head on the first line`);
+    assert.ok(verdict.includes("Put the `Checks: pass|fail @ <sha>` line (step 1, the full sha) at the start of its own line"), `${kit} keeps the Checks line rule`);
+    assert.ok(verdict.includes("A verdict covers that commit only."), `${kit} keeps head matching`);
+    const trigger = verdict.split("\n").find((line) => line.includes(ASSIGN_TRIGGER)) ?? "";
+    assert.ok(trigger.includes("has its `Checks:` line at the start of its own line, both with the merge commit's sha"), `${kit} trigger keeps the merge verdict's head`);
+    assert.ok(trigger.includes("`Weakening review: pass @ <full head sha>` or `Weakening review: fail @ <sha>`, never both"), `${kit} trigger keeps the weakening line`);
+    assert.ok(trigger.includes("A first review with neither assignment skips it."), `${kit} a first review skips the reference`);
+
+    // Omitted: the walkthrough lives only in the destination.
+    for (const moved of [
+      "deleted tests, `package.json` check keys", "a raised budget, a lint rule turned off", "**does this weaken, skip or delete any check or rule?**",
+      "so no label and no re-run", "one question, then the exact pass or fail comment", "**A re-review of a merge commit**",
+    ]) assert.ok(!entry.includes(moved), `${kit} entry holds no inline ${moved}`);
+    const ref = read(dir, `${kit}/pr-review/${ASSIGN}`);
+    assert.ok(ref.includes("deleted tests, `package.json` check keys"), `${kit} the distinctive detail is in the destination`);
+
+    const bytes = Buffer.byteLength(entry, "utf8");
+    assert.ok(bytes < BEFORE_2738_BYTES, `${kit} entry is smaller: ${BEFORE_2738_BYTES} B before, ${bytes} B after`);
+  }
+});
