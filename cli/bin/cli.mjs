@@ -8,6 +8,7 @@ import { bootstrapCheckCli } from "../src/bootstrap-check.mjs";
 import { brain } from "../src/brain.mjs";
 import { ciLocal } from "../src/ci-local.mjs";
 import { claim } from "../src/claim.mjs";
+import { releaseReviewCli } from "../src/release-review.mjs";
 import { configGet, configShow } from "../src/config.mjs";
 import { doctor } from "../src/doctor.mjs";
 import { doctorFix } from "../src/fix.mjs";
@@ -49,6 +50,10 @@ Usage:
                                           bring everything to the latest: the Claude Code and
                                           Codex plugins, the global entry skills, this project's
                                           kit, then doctor and a before and after summary
+  npx onrails release-review --from <kit dir> [--to <kit dir>] [--json] [project dir...]
+                                          compare two kit releases once, by their bytes, then list each
+                                          project's own update exceptions. Writes nothing; exit 1 when a
+                                          copy or bundled file changed without its source
   npx onrails ci local [dir] [--dry-run | --remove-workflows] [--yes]
                                           move this repo off GitHub Actions: turn Actions off, then
                                           open a pull request that removes .github/workflows/ and
@@ -157,6 +162,8 @@ async function main(argv) {
   if (argv[0] === "bootstrap-check" && !argv.includes("--help") && !argv.includes("-h")) return bootstrapCheckCli(argv.slice(1));
   // claim reads its own flags (--holder, --lease, --sha and --dir take values). Local files only (#2430).
   if (argv[0] === "claim" && !argv.includes("--help") && !argv.includes("-h")) return claim(argv.slice(1));
+  // release-review reads its own flags (--from and --to take values). Read-only (#3619).
+  if (argv[0] === "release-review" && !argv.includes("--help") && !argv.includes("-h")) return releaseReviewCli(argv.slice(1));
   // ps reads its own flags (--stop takes a value), and asks on the terminal before it stops a PID it didn't record.
   if (argv[0] === "ps" && !argv.includes("--help") && !argv.includes("-h")) {
     const ask = terminalAsk();
