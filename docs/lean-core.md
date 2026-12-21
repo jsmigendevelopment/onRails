@@ -36,6 +36,23 @@ The issue's earlier estimate (~39 KB) predates the cuts to `AGENTS.md` and to sk
 | Before #2688 (aimain f32aa995) | 11,448 B (~2,862 tokens) | 11,447 B (~2,862 tokens) |
 | #2688: rules 10 and 18 move to `dependencies`, `routing` and `coordinate` | 11,239 B (~2,810 tokens) | 11,238 B (~2,810 tokens) |
 
+## Compliance (#2482)
+
+One row per enforce row in Classification below. It sits above Classification so that table's readers, which read to the end of the file, never count these rows. **Guard** is the deterministic check that holds the rule: a hook, a lint rule, a merge or worker gate. "none yet" means no guard holds it on `aimain` yet, only its measure. **Guard test** has a passing and a failing case for that guard. **Measure** is the `scripts/lean/` script that counts compliance from saved records. **Before** and **After** are its counts over the 24 hours before the guard landed and the 24 hours of real runs after. They stay "pending" until both windows have loop data: the loop's logs stay on the machine that ran it and are never copied here (see Classification). `cli/test/lean-compliance.test.mjs` fails when an enforce row has no row here, has two, or names a file that doesn't exist.
+
+| Kind | Item | Guard | Guard test | Measure | Before | After |
+|---|---|---|---|---|---|---|
+| skill | dependencies | none yet | — | none yet | pending | pending |
+| skill | pr-security | none yet | — | `scripts/lean/specialist-coverage.mjs` | pending | pending |
+| skill | qa | none yet | — | `scripts/lean/qa-coverage.mjs` | pending | pending |
+| skill | stack-tanstack-start | `stacks/tanstack-start/eslint-rules.js`, as errors in `stacks/tanstack-start/eslint.config.js` (#2589, #2591–#2594) | `stacks/tanstack-start/scripts/lint/worker-env.test.ts`, `stacks/tanstack-start/scripts/lint/d1-binds.test.ts`, `stacks/tanstack-start/scripts/lint/lint-rules.test.ts`, `stacks/tanstack-start/scripts/lint/server-file-names.test.ts`, `stacks/tanstack-start/scripts/lint/api-route-any.test.ts` | none yet | pending | pending |
+| skill | test-by-hand-as-the-user | none yet | — | `scripts/lean/manual-coverage.mjs` | pending | pending |
+| section | Who to trust on GitHub | none yet | — | `scripts/lean/worker-reads.mjs` | pending | pending |
+| rule | Record decisions when made | `.agents/skills/coordinate/scripts/pr-rules.mjs`: each changed decision file must be cited by its exact id (#2482) | `cli/test/lean-compliance.test.mjs` | `scripts/lean/decision-citations.mjs` | pending | pending |
+| rule | Stay inside the fence | none yet | — | `scripts/lean/module-scope.mjs` | pending | pending |
+| rule | Never weaken a test to make it pass | `.agents/skills/coordinate/scripts/agent-files.mjs` (a deleted test file, merge gate) and `.agents/skills/pr-review/scripts/review-records.mjs` (lost assertions); none yet for a newly skipped test | `cli/test/agent-files.test.mjs`, `cli/test/review-verdicts.test.mjs` | `scripts/lean/removed-tests.mjs`, `scripts/lean/skipped-tests.mjs` | pending | pending |
+| rule | Clean up what you start | `scripts/procs.mjs` `guard`, the Bash PreToolUse hook | `cli/test/procs-longrun.test.mjs` | `scripts/lean/orphan-counts.mjs` | pending | pending |
+
 ## Classification (#2481)
 
 Every skill, `AGENTS.md` section and standing rule on `aimain` at 81470129, in one group. "Needed" means it protects throughput, correctness or the owner's time.
@@ -108,24 +125,17 @@ The reasons start from M1's first pass (7 days of loop logs). Usage counts come 
 
 Already cut before this table: the code generators (#2480), the `name` skill (#2546), the `stack` skill (#2549), and `figures`, `writing-for-people`, `seo`, `web-performance`, `a11y` and `web-security`, now docs (#1793).
 
+### Current supplement (#3811)
+
+The table above is the 81470129 baseline: its 57 rows, names and rule numbers stay as recorded. This supplement classifies what `AGENTS.md` added or renamed since, with the same columns. Its rows carry the original decision; the rule rows name the current label exactly as `AGENTS.md` spells it (rule 13's link included, so its path is relative to the repo root) and the original rule number. `table-rows.mjs` reads only the table above, so the baseline comparison is unchanged.
+
+| Kind | Item | Group | Reason | Carried by |
+|---|---|---|---|---|
+| section | Evals | keep | Required notice for the installed replay contract, checked by `cli/test/replay-export.test.mjs` (AC-3 replay-profile-install) | — |
+| rule | [Ask before the strongest tier](.agents/skills/ask/references/agent-rules.md#strongest-tier) | cut | Rule 13, "Below Full, ask before using the strongest model tier once per session" in the baseline; renamed, decision unchanged | #2554 |
+| rule | Preflight first | cut | Rule 14, "Preflight before you build" in the baseline; renamed, decision unchanged | #2556 |
+
 ### Where M1 stands
 
 - **Context:** 13,310 B for Claude Code and 13,309 B for Codex at 81470129, against the 8,958 B target. The cut rows above carry the rest of the drop. Re-run `node scripts/lean/context-size.mjs` as they land.
 - **Cut items still loaded:** every cut row stays in `AGENTS.md` or the skill list until its issue merges. Every cut row now has an issue: #2688 moved "Reuse before you build" into `dependencies` and "One brief, one job" into `routing` and `coordinate` step 4. The remaining rules keep their numbers.
-
-## Compliance (#2482)
-
-One row per enforce row above. **Guard** is the deterministic check that holds the rule: a hook, a lint rule, a merge or worker gate. "none yet" means no guard holds it on `aimain` yet, only its measure. **Guard test** has a passing and a failing case for that guard. **Measure** is the `scripts/lean/` script that counts compliance from saved records. **Before** and **After** are its counts over the 24 hours before the guard landed and the 24 hours of real runs after. They stay "pending" until both windows have loop data: the loop's logs stay on the machine that ran it and are never copied here (see Classification). `cli/test/lean-compliance.test.mjs` fails when an enforce row has no row here, has two, or names a file that doesn't exist.
-
-| Kind | Item | Guard | Guard test | Measure | Before | After |
-|---|---|---|---|---|---|---|
-| skill | dependencies | none yet | — | none yet | pending | pending |
-| skill | pr-security | none yet | — | `scripts/lean/specialist-coverage.mjs` | pending | pending |
-| skill | qa | none yet | — | `scripts/lean/qa-coverage.mjs` | pending | pending |
-| skill | stack-tanstack-start | `stacks/tanstack-start/eslint-rules.js`, as errors in `stacks/tanstack-start/eslint.config.js` (#2589, #2591–#2594) | `stacks/tanstack-start/scripts/lint/worker-env.test.ts`, `stacks/tanstack-start/scripts/lint/d1-binds.test.ts`, `stacks/tanstack-start/scripts/lint/lint-rules.test.ts`, `stacks/tanstack-start/scripts/lint/server-file-names.test.ts`, `stacks/tanstack-start/scripts/lint/api-route-any.test.ts` | none yet | pending | pending |
-| skill | test-by-hand-as-the-user | none yet | — | `scripts/lean/manual-coverage.mjs` | pending | pending |
-| section | Who to trust on GitHub | none yet | — | `scripts/lean/worker-reads.mjs` | pending | pending |
-| rule | Record decisions when made | `.agents/skills/coordinate/scripts/pr-rules.mjs`: each changed decision file must be cited by its exact id (#2482) | `cli/test/lean-compliance.test.mjs` | `scripts/lean/decision-citations.mjs` | pending | pending |
-| rule | Stay inside the fence | none yet | — | `scripts/lean/module-scope.mjs` | pending | pending |
-| rule | Never weaken a test to make it pass | `.agents/skills/coordinate/scripts/agent-files.mjs` (a deleted test file, merge gate) and `.agents/skills/pr-review/scripts/review-records.mjs` (lost assertions); none yet for a newly skipped test | `cli/test/agent-files.test.mjs`, `cli/test/review-verdicts.test.mjs` | `scripts/lean/removed-tests.mjs`, `scripts/lean/skipped-tests.mjs` | pending | pending |
-| rule | Clean up what you start | `scripts/procs.mjs` `guard`, the Bash PreToolUse hook | `cli/test/procs-longrun.test.mjs` | `scripts/lean/orphan-counts.mjs` | pending | pending |
