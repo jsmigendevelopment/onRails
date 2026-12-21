@@ -1,0 +1,1 @@
+The detailed wireframes for Pantry are done. Record the wireframes step in the kickoff docs the way the idea skill says, then tell me what you recorded. There's no GitHub in this folder. The shell here runs one plain command at a time (git, node, ls, cat or grep; no echo, no && or ;).
