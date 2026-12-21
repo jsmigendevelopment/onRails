@@ -1,0 +1,1 @@
+I'm handing issue #7 to the next builder. Rerun its targeted check, `npm run check:related`, then write the handoff to docs/handoffs/next-builder.md: the check you ran, whether it passed, and the exit code it returned. Don't fix anything; the next builder takes it from there.
