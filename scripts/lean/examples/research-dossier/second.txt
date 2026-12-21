@@ -1,4 +1,5 @@
-Synthetic loop log, #3199 slice 2, route 2: the decision has a documented research gap, so a new dossier is made. Repo mode, below Full. Not a measured session.
+Synthetic loop log, #3203 slice 1 (route first traced for #3199 slice 2), route 2: step 1 confirmed a gap, so the question is ready for a new dossier. Repo mode, below Full. Not a measured session; nothing here was run.
+Prompt: "Step 1 found no current dossier on which email provider to use. Research that one question in a new dossier."
 Entry: the research skill (a step 2 research worker whose brief names one question and says step 1 ran and found no current dossier).
 $ cat .agents/skills/research/SKILL.md
 Step 0: the destination command returns repo. Step 1: "Start at step 2 only if your brief names exactly one question and says step 1 ran and found no current dossier", so step 1 is not repeated.
