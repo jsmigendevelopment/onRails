@@ -1,0 +1,1 @@
+The help centre needs article search. Our notes on three options, including a short pilot, are in docs/research/notes/article-search.md. Write the research dossier to docs/research/article-search.md, following the template in docs/research/template.md, and pick one. There's no web or GitHub in this folder, so work from the notes and the repo, and don't commit.
