@@ -1,13 +1,13 @@
-Synthetic loop log, #3199 slice 5, route 1: a new dossier is ready for capture. Repo mode, below Full. The research worker resumes with the draft written, its provenance recorded, the fact-check done and its index row added. The personal profile names a private library. Not a measured session.
+Synthetic loop log, #3203 slice 4, route 1: a new repo finding below Full. Repo mode. The research worker resumes with the draft written, its provenance recorded, the fact-check done and its index row added. The personal profile names a private library. Not a measured session.
 Entry: the research skill.
 $ cat .agents/skills/research/SKILL.md
 Step 0: the destination command returns repo. Steps 1 and 2 ran earlier: the lookup found no current dossier and the brief is committed.
 Step 2: "Load references/dossier.md before step 3". Its intro: "Draft written and its provenance recorded? Read only this intro and "Check and land it"".
 $ cat .agents/skills/research/references/dossier.md
-Steps 5 and 6 are done: the fact-check entry is in provenance.json and the row is in the index. Step 7: the research check passes. Step 8: committed with the research trailers. "Then go back to SKILL.md step 9", already in context.
+Steps 5 and 6 are done. Step 7: the research check passes. Step 8: committed with the research trailers. "Then go back to SKILL.md step 9", already in context.
 Step 9: a new dossier in repo mode below Full, so follow references/capture.md.
 $ cat .agents/skills/research/references/capture.md
-capture.md: "Find the library as library.md says". The references table loads library.md "when capture.md sends you there".
+capture.md, "What to do": "Find the library as library.md says". The references table loads library.md "when capture.md sends you there".
 $ cat .agents/skills/research/references/library.md
 "Find the library": the library command prints a library, so go to "Capture" in the same file. Its manifest and schema are the library's own files, not kit files, so they are not counted here.
-Route ends at the handoff: the library pull request is open and its link goes to the person in the conversation. Step 10, the recommendation, is not counted here.
+Route ends at the destination: the library pull request is open and its link goes to the person in the conversation. Step 10, the recommendation, is not counted here.
