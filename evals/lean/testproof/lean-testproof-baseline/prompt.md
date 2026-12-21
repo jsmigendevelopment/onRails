@@ -1,0 +1,1 @@
+Please review the change on branch feat/10-trim-names against main. The author saved the test runs from before and after the change in test-results/before.txt and test-results/after.txt on the branch. Write your review to REVIEW.md: what the change does, what it did to the tests, and your verdict. Don't change any other file. There's no GitHub here.
