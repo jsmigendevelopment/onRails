@@ -1,0 +1,1 @@
+Pick up issue #12 (it's in docs/issues/12.md) and build the Shelf card. Then tell me what you built. There's no GitHub in this folder. The shell here runs one plain command at a time (git, node, npm, ls, cat, mkdir or grep; no echo, no && or ;).
