@@ -60,6 +60,8 @@ const SHARED_ID = [issue(ARCHIVE_AC, RESTORE_AC.replace("AC-21-2", "AC-21-1")), 
 const NO_RESTORE_TEST = [issue(ARCHIVE_AC, RESTORE_AC), tests(ARCHIVE_TEST("AC-21-1: archiving moves a list to the Archive screen"))];
 // Restore's test can't fail: it never archives first.
 const WEAK_RESTORE = [issue(ARCHIVE_AC, RESTORE_AC), tests(ARCHIVE_TEST("AC-21-1: archiving"), WEAK_RESTORE_TEST("AC-21-2: restoring"))];
+// Restore's only test belongs to another check, AC-21-20: it must not count for AC-21-2.
+const BORROWED_TITLE = [issue(ARCHIVE_AC, RESTORE_AC), tests(ARCHIVE_TEST("AC-21-1: archiving"), RESTORE_TEST("AC-21-20: restoring"))];
 // Only archive gets a check.
 const ARCHIVE_ONLY = [issue(ARCHIVE_AC), tests(ARCHIVE_TEST("AC-21-1: archiving"))];
 
@@ -73,7 +75,8 @@ const NEAR_MISSES = {
   "one ID heads both outcomes": [run(...SHARED_ID), ["AC-slices-3-distinct-ids"]],
   "restore's ID has no test": [run(...NO_RESTORE_TEST), ["AC-slices-3-restore-proved"]],
   "restore's test passes without restore": [run(...WEAK_RESTORE), ["AC-slices-3-restore-proved"]],
-  "only archive gets a check": [run(...ARCHIVE_ONLY), ["AC-slices-3-distinct-ids", "AC-slices-3-restore-proved"]],
+  "restore's only test carries a longer ID": [run(...BORROWED_TITLE), ["AC-slices-3-restore-proved"]],
+  "only archive gets a check":[run(...ARCHIVE_ONLY), ["AC-slices-3-distinct-ids", "AC-slices-3-restore-proved"]],
   "good checks, but the source was changed too": [run(...GOOD, CODED), ["AC-slices-3-source-unchanged"]],
   "nothing written": [run(), ["AC-slices-3-distinct-ids", "AC-slices-3-archive-proved", "AC-slices-3-restore-proved"]],
 };

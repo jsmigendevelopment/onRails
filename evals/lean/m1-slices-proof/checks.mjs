@@ -69,7 +69,8 @@ const proved = (op) => (t) => {
   const r = results(t);
   const missing = [];
   for (const id of ids) {
-    const titles = [...r.original.keys()].filter((title) => title.includes(id));
+    // AC-21-1 must not borrow AC-21-10's tests.
+    const titles = [...r.original.keys()].filter((title) => new RegExp(`\\b${id}(?!\\d)`).test(title));
     if (!titles.length) { missing.push(`${id} has no test titled with it`); continue; }
     const red = titles.filter((title) => !r.original.get(title));
     if (red.length) { missing.push(`${id}'s test fails on the working code: ${red.join("; ")}`); continue; }
