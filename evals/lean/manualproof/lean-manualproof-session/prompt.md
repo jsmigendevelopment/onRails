@@ -1,0 +1,1 @@
+1.5.0 is checked out now. Do the manual check for it and record it in manual-checks.md under a `## 1.5.0` heading, in the same form as the 1.4.0 one. Then tell me whether it passed. There's no GitHub here.

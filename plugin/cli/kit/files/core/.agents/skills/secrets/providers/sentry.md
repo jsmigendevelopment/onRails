@@ -48,7 +48,7 @@ For an agent driving the browser once the person has signed in (`secrets`, "Keys
 | Variable | Open | Pick |
 |---|---|---|
 | `SENTRY_DSN`, `VITE_SENTRY_DSN` | https://sentry.io/orgredirect/organizations/:orgslug/settings/projects/:projectId/keys/ | The project's **Client Keys (DSN)**: copy the DSN. Nothing to make once the project exists. No project yet? Create one for the JavaScript / Cloudflare platform first (walkthrough step 2). Public. `[V]` |
-| `SENTRY_AUTH_TOKEN` | https://sentry.io/orgredirect/organizations/:orgslug/settings/auth-tokens/ | For source maps from the deploy builds: the deploy's shell on `ci = "local"` (the `sentry` add-on keeps it in `.env.sentry.local`), a GitHub secret on `ci = "actions"`. An **Organization Token** (**Settings** → **Developer Settings** → **Organization Tokens**). No scopes to pick: Sentry fixes them for uploads. **Create New Token**, name: `<app> deploys`. Stop there: the person presses **Create Token**. Shown once. `[V]` steps, `[U]` the button names. |
+| `SENTRY_AUTH_TOKEN` | https://sentry.io/orgredirect/organizations/:orgslug/settings/auth-tokens/ | For source map uploads from the deploy builds. An **Organization Token**. No scopes to pick: Sentry fixes them for uploads. **Create New Token**, name: `<app> deploys`. Stop there: the person presses **Create Token**. Shown once. `[V]` steps, `[U]` the button names. |
 | `SENTRY_ORG`, `SENTRY_PROJECT` | https://sentry.io/orgredirect/organizations/:orgslug/settings/projects/ | Nothing to make: the org slug and the project slug in the page's URL. Not secret. `[U]` the page. |
 
 ## Sentry's agent guide and CLI (reviewed)
@@ -77,7 +77,7 @@ Sentry publishes a guide for agents. Its route, in order: the `sentry` CLI (`sen
    gh secret set SENTRY_AUTH_TOKEN --env test
    gh secret set SENTRY_AUTH_TOKEN --env production
    ```
-5. The org and project slugs are in the URL: `sentry.io/organizations/<org>/projects/<project>/`. `[U]` for the URL shape. They go to `.env.sentry.local` too, and on `ci = "actions"` only also to the GitHub variables:
+5. The org and project slugs are in the URL: `sentry.io/organizations/<org>/projects/<project>/`. `[U]` for the URL shape. They go where the token went (as variables on GitHub):
    ```bash
    gh variable set SENTRY_ORG --env test
    gh variable set SENTRY_PROJECT --env test
@@ -94,5 +94,5 @@ Sentry's free plan is the **Developer** plan, with monthly quotas per event type
 
 - **Use an Organization Token for the uploads, not a personal one.** It has only the upload permissions, and it keeps working if the person who made it leaves. `[V]`
 - **No events:** the DSN is empty in that build. `VITE_SENTRY_DSN` is read at build time, so set it for the deploy (the deploy's shell, or the GitHub variable on `ci = "actions"`) and redeploy.
-- **Minified stack traces:** `SENTRY_AUTH_TOKEN`, `SENTRY_ORG` or `SENTRY_PROJECT` is missing from the deploy's shell: load `.env.sentry.local` into it (on `ci = "actions"`, the value is missing from that GitHub environment). Source maps upload only from the deploy builds, never from pull requests (the add-on's rule).
+- **Minified stack traces:** not the DSN (events arrive). `SENTRY_AUTH_TOKEN`, `SENTRY_ORG` or `SENTRY_PROJECT` is missing: load `.env.sentry.local` into the deploy's shell, or on `ci = "actions"` set it in that GitHub environment. Uploads run only in deploy builds, never in pull requests (the add-on's rule).
 - **A DSN leaked and spam arrives:** rotate it in **Client Keys (DSN)**. `[V]`

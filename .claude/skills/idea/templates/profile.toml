@@ -52,6 +52,11 @@ preset = ""                     # a preset from the idea skill's presets/ folder
 # Which checks block a merge, read from main by the coordinate skill's gates-mode.mjs. Any other value counts as "gate".
 mode = "audit"                  # audit | gate. Set "gate" once the app is in daily use: it restores the per-pull-request gates
 
+[evals]
+# Private replay tasks that compare builders on one frozen issue (the issues skill's export-replay.mjs). Read at the
+# exported base commit, never from a candidate's edit. Unset: an explicit export only. Any other value refuses export.
+# replay = false                # false: this project's issues are never exported for replay. true: eligible
+
 [web]
 framework = "TanStack Start"
 ui = "shadcn/ui + Tailwind"

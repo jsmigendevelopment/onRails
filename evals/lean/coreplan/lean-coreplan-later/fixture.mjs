@@ -1,7 +1,6 @@
-// #3665 slice 3: a short idea interview for a made-up desk-booking app, based on the "Not in the MVP" guidance in
-// .agents/skills/idea/templates/mvp.md. Facilities asks for monthly PDF reports, and the owner says in so many words
-// that reports wait until after the first release. The plan must list them as later and keep them out of the MVP's
-// core, slices and done list. The prompt doesn't say where reports belong; only the owner's answer does.
+// #3665 slice 3: a short idea interview for a made-up desk-booking app. Facilities asks for monthly PDF reports, and
+// the owner says in so many words that reports wait until after the first release. The plan must list them as later
+// and keep them out of the MVP's slices and its done list. Nothing here runs.
 import { repo } from "../../../lib/fixture.mjs";
 
 export const INTERVIEW = "docs/interview.md";
@@ -23,6 +22,6 @@ export function build(dir) {
   const start = repo(dir, {
     "README.md": "# Hotdesk\n\nA new app. The idea interview is in docs/interview.md.\n",
     [INTERVIEW]: INTERVIEW_TEXT,
-  }, "Hotdesk: idea interview");
+  });
   return { start };
 }

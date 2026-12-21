@@ -34,9 +34,9 @@ Below Full, when the two disagree, the more careful one wins. On Full automation
 | Overnight loop | off (`/afk` offers it) | on | off |
 | Ping level | decisions | blockers | decisions |
 
-**In flight at once** is how many issues may be claimed and not yet merged. Below Full, that counts claimed work parked on the person: a pull request waiting for their merge, or a claimed issue labelled `needs-human`. On Full, parked work doesn't count, so the loop keeps starting ready issues (`coordinate` step 2). A project that sets `[lanes] max_open_prs` in `docs/profile.toml` leaves parked pull requests out of the count at every level, and starts nothing at that many open pull requests, parked ones included (#2041). On Hands-on, 1 means one builder the person starts at a time. A low number gets each one to the test site sooner. Raise it only when builders sit idle and the checks keep up.
+**In flight at once** is how many issues may be claimed and not yet merged. Below Full, that counts claimed work parked on the person: a pull request waiting for their merge, or a claimed issue labelled `needs-human`. On Full, parked work doesn't count, so the loop keeps starting ready issues (`coordinate` step 2). `[lanes] max_open_prs` in `docs/profile.toml` changes the count at every level (#2041).
 
-Ping levels: **decisions** pings blockers at once and batches decisions. **blockers** pings only blockers. **critical** pings only for production down or a live security hole. The `ask` skill has the details.
+Custom, or one switch changed on a named level? Load `references/switches.md`: each switch, its values and the ping levels.
 
 Which skill reads a switch? Load `references/who-reads-it.md`.
 
@@ -54,7 +54,7 @@ Recommended and Hands-on keep every wait.
    - **Recommended** for most apps;
    - **Hands-on** if the person wants to learn the code or review everything;
    - **Full** only for a side project with no real users.
-3. **Custom?** Ask the switches three at a time, each with the Recommended value as the suggestion. On Full, take the Recommended value for every switch the person didn't name, and list each in the FYI as "AI pick, not reviewed".
+3. **Custom?** Ask the switches three at a time, each with the Recommended value as the suggestion. Load `references/switches.md` for each switch. On Full, take the Recommended value for every switch the person didn't name, and list each in the FYI as "AI pick, not reviewed".
 4. **Write it** to the "Automation level" section of `docs/stack.md` (the section is in `templates/stack.md` of the `idea` skill). Fill in every switch, even for a named level. Add a line to `docs/decisions.md`. Full? Its Decision text reads `Full automation: "<their exact words>"`, with originator `person`: the merge guard counts a project as Full only from a row by the person that names Full automation (#1607). Write that row only with the person's own words that pick Full: their pick in step 2, or their yes to step 2's question, quoted together with the question. No such words? Write no Full row and no `person` row, and leave the level as it is. A background sub-agent opens the pull request (rule 17); don't wait for it.
 5. **Tell the loop.** The coordinator reads `docs/stack.md` on every sweep, so nothing else is needed. Say what changes from now on, in two lines.
 
@@ -70,4 +70,5 @@ Recommended and Hands-on keep every wait.
 |---|---|
 | `references/full-kickoff.md` | Full is picked (step 2, or `idea` step 0): the one-prompt line and kickoff. Never on Recommended, Hands-on or Custom. |
 | `references/full.md` | On Full, when a skill says to ask, wait, confirm, offer or wait for a yes; or a pull request changes agent rules or check code. |
+| `references/switches.md` | Custom is picked (step 3), or the person changes one switch on a named level. Not needed to read or pick a named level. |
 | `references/who-reads-it.md` | Tracing which skill reads a switch, the ping level and lane merges included. Not needed to read, pick or write the level. |
