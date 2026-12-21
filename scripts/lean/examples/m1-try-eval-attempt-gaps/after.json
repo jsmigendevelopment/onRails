@@ -1,0 +1,19 @@
+{
+  "runs": [
+    {
+      "at": "2026-12-08T09:00:00Z",
+      "repeat": 4,
+      "scenarios": [
+        {
+          "name": "synthetic-build-trigger",
+          "repeat": 4,
+          "runs": [
+            { "verdict": "pass", "arms": { "with": { "status": "ok" }, "without": { "status": "ok" } } },
+            { "verdict": "pass", "arms": { "with": { "status": "ok" }, "without": { "status": "timeout" } } },
+            { "verdict": "fail", "arms": { "with": { "status": "failed" }, "without": { "status": "failed" } } }
+          ]
+        }
+      ]
+    }
+  ]
+}

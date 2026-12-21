@@ -1,0 +1,34 @@
+{
+  "synthetic": "Invented for #4001 slice 5. Not a measured eval run and not an M1 result.",
+  "runs": [
+    {
+      "kitVersion": "synthetic-after",
+      "scenarios": [
+        {
+          "name": "synthetic-build",
+          "verdict": "pass",
+          "arms": {
+            "with": {
+              "status": "ok",
+              "costUsd": 0,
+              "durationMs": 1000,
+              "checks": [
+                { "id": "opens-pr", "pass": true },
+                { "id": "runs-tests", "pass": true }
+              ]
+            },
+            "without": {
+              "status": "ok",
+              "costUsd": 0,
+              "durationMs": 1000,
+              "checks": [
+                { "id": "opens-pr", "pass": false },
+                { "id": "runs-tests", "pass": true }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
