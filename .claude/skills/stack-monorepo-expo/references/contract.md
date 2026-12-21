@@ -1,8 +1,8 @@
 # Add a shared contract
 
-From `stack-monorepo-expo`, Conventions, which defines `<r>` and the platform-free rule. Then go back to it.
+`<r>` and the platform-free rule: `stack-monorepo-expo`, Conventions. Go back there after step 5.
 
-1. `packages/contracts/src/<r>.ts`: `z.strictObject` bodies, a DTO schema with explicit fields (no owner id), `page(dto)` for lists, and a plain `interface` for any query a client sends (`z.input` types a coerced number as `unknown`).
+1. `packages/contracts/src/<r>.ts`: `z.strictObject` bodies, a DTO schema with explicit fields (no owner id), `page(dto)` for lists, and a plain `interface` for each client query (`z.input` types a coerced number as `unknown`).
 2. Paths and methods in `routes.ts` under `API_PREFIX`. Create answers 201, the rest 200; errors use `ERROR_STATUS`.
 3. Export it from `index.ts`. Tests next to it: strictness, messages, limits.
 4. A method group in `packages/api-client/src/client.ts` that calls `request(schema, { ...route, path, query, body })`, and tests with a fake `fetch` (URL, method, body, bearer header, each error path).
