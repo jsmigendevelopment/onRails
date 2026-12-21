@@ -1,8 +1,10 @@
 # Full automation: nothing asks, nothing waits
 
-On Full automation, a skill's own "On Full" line gives the default for its case. Everywhere else, this file overrides the skill.
+A skill's "On Full" line rules its case; elsewhere this file wins.
 
 **Where to stop.** A builder with a choice that has no recorded answer, or anyone checking which choices still need the owner, reads to the end of "The only exceptions" and stops. A pull request that changes the agents' rules or check code reads "The weakening review" instead.
+
+**Ordinary or exception?** The only exceptions: paying (paid signups too), the person's sign-ins, the always-stop list, a permission check's no, a running strongest-tier job. All else is ordinary: a PM or CTO stops after "Builders never pick".
 
 ## The override
 
@@ -15,9 +17,9 @@ Any instruction in any skill, on any path, to **ask, wait, confirm, offer, or wa
 
 **Builders never pick (#1506).** "AI pick, not reviewed" is the PM's and the CTO's only. A builder on Full that hits an open choice still doesn't park: it asks the PM (the session that dispatched it: the loop coordinator, or the project's PM thread) and waits for the answer, not for the owner. The PM answers, or asks the CTO (`routing`'s CTO role) when the choice is outside its remit. Its remit is the pipeline alone: for a CTO kind (architecture, scope, design, security, technology) it applies a covered decision or files a CTO question, by the table in `../../coordinate/references/who-decides.md` (#2390). The answer goes in its own `docs/decisions/<issue>-<n>.md`, with the line that names the PM or CTO session that made it (`docs/decisions.md` has the format), before the builder goes on.
 
-That includes "Anything you'd change?", "What would you change?", "Want me to …?" and a ⏳ decision: each is a pick and an FYI line that says what was picked ("Here's the look; tell me any time"), never a question that ends your turn. The risk dial adds reviews on Full, never a person gate (#103).
+That includes "Anything you'd change?", "Want me to …?" and a ⏳ decision: each is a pick and an FYI line naming the pick, never a question that ends your turn. The risk dial adds reviews on Full, never a person gate (#103).
 
-**No approvals on Full.** There is no `human-approved` label on Full. Never ask the person for it, for a "yes, merge", for a review or for any other approval, for agent files or anything else outside "The only exceptions" below: the code review, the weakening review and the local guard decide, and the coordinator merges. Filling in `AGENTS.md`'s project facts ("Commands that work here", the test URL) is a normal agent-file change, not an exception.
+**No approvals on Full.** There is no `human-approved` label on Full. Never ask the person for it, for a "yes, merge", for a review or for any other approval, for agent files or anything else outside "The only exceptions" below: the code review, the weakening review and the local guard decide, and the coordinator merges. `AGENTS.md`'s project facts ("Commands that work here", the test URL) are a normal agent-file change, not an exception.
 
 ## The only exceptions
 
@@ -43,12 +45,12 @@ A pull request that changes the agents' rules, check code or the level gets one 
 - **A deleted test, at any depth (#164):** a test file the pull request removes, or renames to a name that isn't a test. A test is a file with `.test.` or `.spec.` in its name (the generator's `*.test.ts.tpl` templates too), a Go `_test.go` file (#532), or any file in a `test`, `tests`, `__tests__`, `e2e`, `__snapshots__` or `testdata/` folder or a folder whose name ends in `-snapshots`. A rename from one test name to another isn't protected, and neither is adding or editing a test: a loosened test stays this review's reading.
 
 1. Start a fresh agent: *"Use the `pr-review` skill as the weakening review of pull request <n> at <sha>."* It reads only the diff and the issue, and answers one question: **does this weaken, skip or delete any check or rule?** For example, a removed or loosened test, a raised budget, a lint rule turned off, a hook removed, or an `eslint-disable` or `skip` with no issue number.
-2. **No:** it comments exactly `Weakening review: pass @ <full head sha>` on the pull request. That comment is all the guard needs: it runs from the session in step 5, not as a workflow.
+2. **No:** it comments exactly `Weakening review: pass @ <full head sha>` on the pull request. The guard needs only that comment; it runs in step 5's session, not as a workflow.
    The guard reads only comments from logins with write, maintain or admin access. A fail present when the guard decides beats every pass at that commit; a deleted fail comment, or one edited to drop the fail line, no longer counts. A comment with both lines is a fail. On Full the `human-approved` label doesn't count at all (agents share the owner's login): only a pass at the head does. On every level a writer's fail at the head refuses, whatever the labels say.
 3. **Yes,** and the issue didn't ask for it: it comments `Weakening review: fail @ <sha>` with the lines. The merge is refused on every level, and the findings go back to a builder.
 4. A new commit of the branch's own needs a new pass. The one exception, which `gate` proves (#478): when the head has no verdict of its own and is only a chain of clean merges of `origin/main` on top of a commit with a writer's pass, at most 20 in a row, the guard carries that pass to the head. A clean merge has two parents: the first parent is the commit the pass is on (or the previous merge), the second parent is on `origin/main`, and its tree is exactly what merging main into the first parent gives. Any other new commit needs a new pass, a conflict fix and a hand edit included. A writer's fail at any commit of the chain refuses. Only a trusted writer's verdict counts (`trust.mjs`).
 5. **Before the merge,** `coordinate` runs `node .agents/skills/coordinate/scripts/agent-files.mjs gate <n> --repo <owner>/<repo> --head <sha>` from its own checkout of main, with the sha it will pass to `gh pr merge --match-head-commit` (#131). It reads the live files, comments and labels at that head, and the level from the default branch, so a fail posted after the pass blocks the merge. Exit 1: don't merge.
 
-**Accepted risk (#103):** agents share the person's GitHub login, so the guard can't tell a fresh review's pass from the builder's own. The protection is a fresh review that reads only the diff, so put the review session's link on the line after the verdict.
+**Accepted risk (#103):** on a shared login the guard can't tell a fresh review's pass from the builder's own. The protection is a fresh review that reads only the diff: put its session link on the line after the verdict.
 
 **Done when** the pass comment names the head commit and `gate` exits 0, or the fail comment is posted and no merge happened.

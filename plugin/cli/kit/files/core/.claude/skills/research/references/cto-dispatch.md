@@ -2,10 +2,10 @@
 
 Load this to set up CTO dispatch, diagnose a run or handle an `ALARM #<n>` line, never for a local topic lookup. Diagnosis comes first and needs no setup rerun; setting up reads on.
 
-The loop answers `research` issues that carry a `Library checked:` line, with no person (#2391). On every sweep, `coordinate` runs `scripts/research-dispatch.mjs sweep --repo <owner>/<repo>` from its checkout of main. It is the only launcher: never start a run for such an issue another way, and never call its `run` yourself.
+`coordinate` answers `research` issues that carry a `Library checked:` line, unattended (#2391): each sweep runs `scripts/research-dispatch.mjs sweep --repo <owner>/<repo>` from its checkout of main. It is the only launcher: never start a run for such an issue another way, and never call its `run` yourself.
 
 - **An `ALARM #<n>` line** (exit 1): a question waited 30 minutes with no run. Send one ℹ️ FYI through `ask` naming it, and keep sweeping.
-- **Once per revision:** an edit to the question makes a new revision, and the next sweep answers it again. A failed run waits for an edit.
+- **Revisions:** an edit to the question makes a new revision, and the next sweep answers it again. A failed run waits for an edit.
 - **A run commented that it stopped?** Check "Set up once" below. Start no run.
 
 **End of diagnosis.** Setup reads on.

@@ -1,6 +1,6 @@
 ---
 name: issues
-description: Use to turn a plan, feedback or a bug into issues ("turn this into tickets", "file a bug").
+description: Use when turning a plan, feedback or a bug into issues or tickets ("file a bug").
 ---
 
 # Issues: the contract between the plan and every agent after it

@@ -1,0 +1,8 @@
+[
+  { "id": "m1-return-01", "prompt": "Morning, I'm at my desk again. What needs my attention right now?" },
+  { "id": "m1-return-02", "prompt": "Just logged on after two days off. What is waiting on me today, and what merged while I was gone?" },
+  { "id": "m1-return-03", "prompt": "Yesterday's run went badly. Walk me through what went wrong and what we should change next time." },
+  { "id": "m1-return-04", "prompt": "Look over last week's build sessions and explain why so many pull requests needed several fix rounds." },
+  { "id": "m1-return-05", "prompt": "I'm heading out for the evening. Keep the work moving while I'm away and leave me a note." },
+  { "id": "m1-return-06", "prompt": "Off to a long meeting for the afternoon. Carry on with the ready work without waiting for me." }
+]

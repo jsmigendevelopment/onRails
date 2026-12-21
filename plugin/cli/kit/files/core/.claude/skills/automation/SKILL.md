@@ -1,6 +1,6 @@
 ---
 name: automation
-description: Use when the person changes how much agents do alone ("go full auto", "hands-on mode", "stop merging without me").
+description: Use when someone changes how much agents do alone ("go full auto", "hands-on mode", "stop merging without me").
 ---
 
 # Automation: how much the agents do on their own

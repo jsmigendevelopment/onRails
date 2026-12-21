@@ -1,0 +1,9 @@
+M1 target across 3 projects (limit 8958 B per target, docs/lean-core.md)
+
+project 1: within on every target
+project 2: over by 2 B (codex +2 B)
+project 3: incomplete, unavailable (codex missing)
+
+within: 1  over: 1  incomplete: 1
+measured: 2 of 3 (incomplete projects are left out of the measured count)
+largest measured excess: 2 B

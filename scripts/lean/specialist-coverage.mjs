@@ -3,13 +3,16 @@
 // reads the one file it is given: no network, no logs, no other files. It reports coverage and decides nothing: no
 // merge, label or policy change follows from it. Comment bodies are data: only their first line is matched, and no
 // body text is ever printed.
-//   node scripts/lean/specialist-coverage.mjs [--json] <metadata.json>
+//   node scripts/lean/specialist-coverage.mjs [--json | --cells] <metadata.json>
 // Metadata: { "prs": [ { "number": 12, "head": "<40-hex sha>", "labels": ["lane:risky"], "window": "before",
 //                        "comments": [ { "body": "Security review: approve @ <40-hex sha>\n..." } ] } ] }
 // A change is risky when its labels hold lane:risky; every other change stays out of the denominator. A risky change
 // is covered when one comment's first line is `Security review: approve @ <sha>` or `Security review: request changes
 // @ <sha>` (pr-security's verdict line) with <sha> its full head. A verdict at another sha is stale and never counts.
 // `window` is optional ("before" or "after"); a window with no risky change is reported unmeasured, never as zero.
+// --cells (#3974) prints the pr-security row's Before and After cells for docs/lean-core.md's Compliance table, in
+// table order: "<covered> of <risky> risky changes covered, <stale> stale" per window, or "unmeasured: no risky change"
+// when the window holds none. Risky changes with no window stay out of the cells, on their own line.
 // Output holds counts and PR numbers only. Exit 0: report printed. Exit 2: bad input.
 // Example (run from the repo root):
 //   echo '{"prs":[{"number":1,"head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","labels":["lane:risky"],"comments":[]}]}' > /tmp/prs.json
@@ -17,7 +20,8 @@
 import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-const USAGE = "usage: specialist-coverage.mjs [--json] <metadata.json>";
+const USAGE = "usage: specialist-coverage.mjs [--json | --cells] <metadata.json>";
+const ITEM = "pr-security";
 const RISKY = "lane:risky";
 const WINDOWS = ["before", "after"];
 const SHA = /^[0-9a-f]{40}$/;
@@ -77,6 +81,22 @@ export function checkSpecialist(metadata) {
   };
 }
 
+/** The Compliance row's Before and After cells. An unmeasured window names the observation it lacks. */
+export function cells(result) {
+  const cell = (w) => {
+    const s = result.windows[w];
+    return s === "unmeasured" ? "unmeasured: no risky change" : `${s.covered} of ${s.risky} risky changes covered, ${s.stale} stale`;
+  };
+  // Risky changes outside both windows: the total less each measured window's risky count.
+  const inWindows = WINDOWS.reduce((n, w) => n + (result.windows[w] === "unmeasured" ? 0 : result.windows[w].risky), 0);
+  return { item: ITEM, before: cell("before"), after: cell("after"), noWindow: result.counts.risky - inWindows };
+}
+
+/** The cells in table order, then the risky changes outside both windows. */
+export function formatCells(c) {
+  return `${c.item} | ${c.before} | ${c.after}\nrisky changes with no window, not in the cells: ${c.noWindow}\n`;
+}
+
 /** Plain-text report: counts and PR numbers only. */
 export function format(result) {
   const c = result.counts;
@@ -92,15 +112,16 @@ export function format(result) {
 }
 
 function main(argv) {
-  const json = argv[0] === "--json";
-  const files = json ? argv.slice(1) : argv;
+  const mode = ["--json", "--cells"].includes(argv[0]) ? argv[0] : null;
+  const files = mode ? argv.slice(1) : argv;
   if (files.length !== 1 || files[0].startsWith("-")) {
     process.stderr.write(`${USAGE}\n`);
     return 2;
   }
   try {
     const result = checkSpecialist(JSON.parse(readFileSync(files[0], "utf8")));
-    process.stdout.write(json ? `${JSON.stringify(result, null, 2)}\n` : format(result));
+    const out = { "--json": () => `${JSON.stringify(result, null, 2)}\n`, "--cells": () => formatCells(cells(result)) }[mode];
+    process.stdout.write(out ? out() : format(result));
     return 0;
   } catch (error) {
     if (!(error instanceof InputError) && !(error instanceof SyntaxError) && error?.code !== "ENOENT") throw error;
