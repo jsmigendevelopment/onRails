@@ -2,6 +2,7 @@ import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query'
 
 import { call } from '@/lib/api-call'
 
+import { DEFAULT_NOTE_SORT } from '../search'
 import { getNote, listNotes } from '../server/notes.functions'
 import type { NoteSort } from '../types'
 
@@ -21,7 +22,7 @@ export const notesKeys = {
 }
 
 export const notesQueries = {
-  list: ({ q, sort }: NotesListFilter = { sort: 'newest' }, limit = 20) =>
+  list: ({ q, sort }: NotesListFilter = { sort: DEFAULT_NOTE_SORT }, limit = 20) =>
     infiniteQueryOptions({
       queryKey: [...notesKeys.lists(), { q, sort, limit }] as const,
       queryFn: ({ pageParam, signal }) =>
@@ -34,6 +35,7 @@ export const notesQueries = {
       queryKey: [...notesKeys.details(), id] as const,
       queryFn: ({ signal }) => call(() => getNote({ data: { id }, signal })),
     }),
-  /** The "More notes" aside on a note's page: the newest few, streamed after the note itself. */
+  /** The "More notes" aside on a note's page: the newest few, streamed after the note itself.
+   * Always newest, not the app's list default. */
   recent: () => notesQueries.list({ sort: 'newest' }, 5),
 }

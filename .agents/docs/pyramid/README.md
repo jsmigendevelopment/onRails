@@ -95,6 +95,20 @@ Plan the next goal early, so the loop never idles between passes. Its issues are
   - **Contract versions:** the schema, API and shared-type versions the goal builds on, and any it would change.
   - **Appetite:** how much the goal is worth, as a cap on steps or issues, not a date.
   - **Discard condition:** what, found at the gate, throws the note away. For example: the audit finds a gap in the core, or feedback changes what the next pass is for.
+- **One successor, revocable:** the plan's "Next goal" table holds one row at most, copied from the note. It names the candidate and its discard condition, and its Steps cell stays `none until the gate`. A second candidate rewrites the note and replaces the row, with the reason, or waits for the gate. It never adds a row.
+- **Example,** a pass whose risky journey is step 3, "share a list". Before that journey works on main:
+
+  | Successor | Starts when | Discard if | Steps |
+  |---|---|---|---|
+  |  | the risky journey works on main |  | none until the gate |
+
+  After it works:
+
+  | Successor | Starts when | Discard if | Steps |
+  |---|---|---|---|
+  | Pass 2 Real: sharing deep, sign-in gets the floor | the risky journey works on main | the audit finds a gap in sharing | none until the gate |
+
+  Then reminders are proposed too: the row stays one. Reminders wait for the gate, or replace pass 2 in the note with the reason.
 - **At the gate,** the CTO revalidates the note and writes the issues right away (`references/pass-gate.md`, "The next goal's issues"). No note, or the discard condition was met? Re-plan from the outline in step 4 of the gate, and say why in the Gate record.
 
 ## The thin test
