@@ -1,0 +1,2 @@
+{"v":1,"issue":3658,"command":"node --test evals/test/observed-cycles.test.mjs","exit_code":0,"seconds":0.288,"sha":"4ba9c02459ee087589e7e6755234e0a7e73f8fde","artifacts":{},"at":"2026-12-21T04:19:13.389Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":3658,"command":"node --test cli/test/red-on-main.test.mjs cli/test/red-on-main-edges.test.mjs cli/test/red-on-main-base.test.mjs cli/test/replay-export.test.mjs","exit_code":0,"seconds":13.333,"sha":"4ba9c02459ee087589e7e6755234e0a7e73f8fde","artifacts":{},"at":"2026-12-21T04:19:26.979Z","tool":"evidence.mjs 1"}
