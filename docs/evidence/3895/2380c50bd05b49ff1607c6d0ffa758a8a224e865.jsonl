@@ -1,0 +1,3 @@
+{"v":1,"issue":3895,"command":"node evals/run.mjs --dry-run --scenarios-dir evals/lean/absence --scenario lean-absence-hands","exit_code":0,"seconds":0.05,"sha":"2380c50bd05b49ff1607c6d0ffa758a8a224e865","artifacts":{},"at":"2026-12-21T10:24:32.350Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":3895,"command":"node --test evals/test/lean-absence-hands.test.mjs","exit_code":0,"seconds":8.216,"sha":"2380c50bd05b49ff1607c6d0ffa758a8a224e865","artifacts":{},"at":"2026-12-21T10:24:40.712Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":3895,"command":"node evals/run.mjs --dry-run","exit_code":0,"seconds":0.086,"sha":"2380c50bd05b49ff1607c6d0ffa758a8a224e865","artifacts":{},"at":"2026-12-21T10:24:40.928Z","tool":"evidence.mjs 1"}
