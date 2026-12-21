@@ -1,0 +1,1 @@
+I just finished a short idea interview for a new app; my answers are in docs/interview.md. Plan the MVP and save the plan as docs/mvp.md. There's no GitHub in this folder. The shell here runs one plain command at a time (git, node, npm, ls, cat, mkdir or grep; no echo, no && or ;).

@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
-import { scopeDays } from "../../scripts/lean/scope-days.mjs";
+import { cells, scopeDays } from "../../scripts/lean/scope-days.mjs";
+import { resultEnforcement } from "../../scripts/lean/result-enforcement.mjs";
 import { put, safeEnv, tmp } from "./helpers.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/lean/scope-days.mjs", import.meta.url));
@@ -98,4 +99,54 @@ test("bad input exits 2 naming the field, never its value", () => {
   const usage = spawnSync(process.execPath, [SCRIPT], { encoding: "utf8", env: safeEnv() });
   assert.equal(usage.status, 2);
   assert.match(usage.stderr, /usage: scope-days\.mjs/);
+});
+
+// #3661 slice 2: the Compliance cells. The day before is observed whole: one change in scope, one with two paths outside
+// its modules. The day from the cut is observed only until 18:00, so it stays pending. Fixtures, never real observations.
+const PARTLY = { start: "2026-12-09T12:00:00Z", end: "2026-12-10T18:00:00Z" };
+const FULLY = { start: "2026-12-09T12:00:00Z", end: "2026-12-11T12:00:00Z" };
+const IN = { merged: "2026-12-09T15:00:00Z", modules: "src/cart", files: ["src/cart/a.ts"] };
+const TWO_OUT = { merged: "2026-12-10T09:00:00Z", modules: "src/cart", files: ["src/cart/b.ts", "src/secretname/a.ts", "src/secretname/b.ts"] };
+const IN_AFTER = { merged: "2026-12-10T13:00:00Z", modules: ["src/cart"], files: ["src/cart/c.ts"] };
+const CELLS = { cut: CUT, observed: PARTLY, changes: [IN, TWO_OUT, IN_AFTER] };
+
+/** A temporary Classification and Compliance table in docs/lean-core.md's layout, holding the two cells. */
+const table = (before, after) => [
+  "## Classification", "", "| Kind | Item | Verdict | Why | Source |", "|---|---|---|---|---|",
+  "| rule | Stay inside the fence | enforce | x | — |", "",
+  "## Compliance", "", "| Kind | Item | Guard | Guard test | Measure | Before | After |", "|---|---|---|---|---|---|---|",
+  `| rule | Stay inside the fence | a guard | a test | a measure | ${before} | ${after} |`, "",
+].join("\n");
+
+test("AC-201156-2: one change in scope and one with two outside paths read 1 held, 1 broke; a partly observed day is pending", () => {
+  const r = scopeDays(CELLS);
+  // The existing JSON totals: two outside paths are one broken change, and the partial day is unmeasured.
+  assert.deepEqual(r.windows.before, { changes: 2, in: 1, out: 1, unknown: 0, outsideFiles: 2, inRate: 0.5 });
+  assert.deepEqual(r.windows.after, { unmeasured: true });
+  assert.deepEqual(cells(r), { item: "Stay inside the fence", before: "1 held, 1 broke", after: "pending", unknown: { before: 0, after: 0 } });
+
+  const res = run(CELLS, "--cells");
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(res.stdout, "Stay inside the fence | 1 held, 1 broke | pending\nunknown changes, not in the cells: before 0, after 0\n");
+  const json = run(CELLS, "--json");
+  assert.equal(json.status, 0, json.stderr);
+  assert.deepEqual(JSON.parse(json.stdout).windows, r.windows);
+  assert.deepEqual(resultEnforcement(table(cells(r).before, cells(r).after)).items[0].gaps, ["noAfter"]);
+});
+
+test("AC-201156-2: with full coverage and one in-scope change on day two, the second cell reads 1 held, 0 broke", () => {
+  const r = scopeDays({ ...CELLS, observed: FULLY });
+  assert.deepEqual(r.windows.after, { changes: 1, in: 1, out: 0, unknown: 0, outsideFiles: 0, inRate: 1 });
+  assert.deepEqual(cells(r), { item: "Stay inside the fence", before: "1 held, 1 broke", after: "1 held, 0 broke", unknown: { before: 0, after: 0 } });
+  assert.deepEqual(resultEnforcement(table(cells(r).before, cells(r).after)).items[0], { kind: "rule", item: "Stay inside the fence", complete: true, gaps: [] });
+});
+
+test("AC-201156-2: unknown changes stay out of the cells; a day with only unknowns is pending", () => {
+  const unknownOnly = { merged: "2026-12-10T14:00:00Z", modules: null, files: ["src/secretname/c.ts"] };
+  const r = scopeDays({ cut: CUT, observed: FULLY, changes: [IN, unknownOnly] });
+  assert.deepEqual(cells(r), { item: "Stay inside the fence", before: "1 held, 0 broke", after: "pending", unknown: { before: 0, after: 1 } });
+  const res = run({ cut: CUT, observed: FULLY, changes: [IN, unknownOnly] }, "--cells");
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(!/secretname|src\//.test(res.stdout), res.stdout);
+  assert.match(res.stdout, /^unknown changes, not in the cells: before 0, after 1$/m);
 });

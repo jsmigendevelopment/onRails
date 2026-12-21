@@ -3,20 +3,19 @@
 //   node board.mjs uplink deploy <outcome> <sha> | uplink acceptance|use <outcome> <sha> <run> [--deployed for acceptance]
 //   node board.mjs event <type> key=value ...      or   node board.mjs event <type> '<json>'
 //       types: started pr-opened review needs-you decision merged closed resolved finished fyi failed
-//       keys (all optional): issue, pr, title, link, thread, level (blocker|decision), verdict, note, id
+//       keys (all optional): issue, pr, title, link, thread, level (blocker|decision), verdict, note, id, outcome (a journey)
 //       a needs-you event keeps its ask ID, else a local one (printed); only `decision id=`/`resolved id=` clears it; relay decisions take relay=<comment id>
 //   node board.mjs render [--uplink-project <name>] [--github <file>]... [--print]
-//       writes <project>.md from the events plus the JSON the coordinator already fetched
-//       (gh issue list / gh pr list --json ...). It makes no API calls of its own.
+//       writes <project>.md from the events plus the JSON the coordinator already fetched (gh issue/pr list --json); no API calls.
 //       --print only prints: it writes no file. A write refuses a destination inside the checkout.
 //       A --github file that is missing or not valid JSON is skipped, and the last snapshot is used instead.
 //   node board.mjs sync --repo <owner>/<repo>
 //       reads the PR and issue lists over REST (gh api), appends merged, closed and discrepancy events (idempotent);
 //       --prs-file and --issues-file read saved lists instead, for tests
 //   node board.mjs rows [--uplink-project <name>] [--github <file>]...   the same board as JSON rows for a Google Sheet
-//   node board.mjs sheet-setup [--sheet-id N] [--tabs a,b] [--create-all]
-//       prints the one-time Sheets batchUpdate requests that create and format this project's tab
+//   node board.mjs sheet-setup [--sheet-id N] [--tabs a,b] [--create-all]   prints the one-time Sheets requests for this tab
 //   node board.mjs path                            prints where the board lives
+//   node board.mjs outcomes --revision <sha>       JSON: journeys independently demonstrated on that revision, each once
 // Every command takes --project <name> (default: the git repo's folder name).
 // Dependency-free, cross-platform, Node 22+. Uplink write failures exit 2.
 import { execFileSync } from "node:child_process";
@@ -29,7 +28,7 @@ import { planSync } from "./board-sync.mjs";
 import { boardMergeStatus } from "./merge-ready-state.mjs";
 import { verifyRelayDecision } from "./relay-decision.mjs";
 import { issueFromBranch } from "./orphans.mjs";
-import { blockers, publish, readFeed, status } from "./uplink.mjs";
+import { blockers, outcomeReport, publish, readFeed, status } from "./uplink.mjs";
 
 const TYPES = ["started", "pr-opened", "review", "needs-you", "decision", "merged", "closed", "resolved", "finished", "fyi", "failed"];
 // ~/.onrails, or ~/.ai-dev-workflow (its name before the rename to onRails) while only that one exists.
@@ -488,12 +487,13 @@ try {
     console.log(JSON.stringify(rows(build(readEvents(), snap), snap), null, 2));
   } else if (cmd === "sheet-setup") sheetSetup();
   else if (cmd === "sync") sync();
+  else if (cmd === "outcomes") console.log(JSON.stringify(outcomeReport(readEvents(), readFeed(UPLINK), flag("--revision")), null, 2));
   else if (cmd === "path") console.log(JSON.stringify({ board: BOARD, events: EVENTS, snapshot: SNAPSHOT, sheet: setting("board", "sheet") || null }));
   else {
-    console.log("Usage: board.mjs status --apps <file> | event <type> key=value ... | uplink <type> <outcome> <sha> [run] | render [--github <file>]... [--print] | sync --repo <owner>/<repo> | rows [--github <file>]... | sheet-setup [--sheet-id N] [--tabs a,b] [--create-all] | path");
+    console.log("Usage: board.mjs status --apps <file> | event <type> key=value ... | uplink <type> <outcome> <sha> [run] | render [--github <file>]... [--print] | sync --repo <owner>/<repo> | rows [--github <file>]... | sheet-setup [--sheet-id N] [--tabs a,b] [--create-all] | outcomes --revision <sha> | path");
     console.log(`Types: ${TYPES.join(", ")}`);
   }
 } catch (e) {
   console.error(`board: ${e.message}`);
-  process.exitCode = ["status", "uplink"].includes(cmd) || e.code === "BOARD_DESTINATION" || (cmd === "event" && /Unknown event type/.test(e.message)) ? 2 : 0;
+  process.exitCode = ["status", "uplink"].includes(cmd) || e.code === "BOARD_DESTINATION" || e.code === "BOARD_USAGE" || (cmd === "event" && /Unknown event type/.test(e.message)) ? 2 : 0;
 }
