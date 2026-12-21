@@ -1,0 +1,5 @@
+promotions to stable: 1 succeeded, 0 failed
+before: integrations 1, deliveries 0
+after: integrations 0, deliveries 1
+distinct PRs 1: same day 0, crossed release 1, delivered later 0, pending 0, unmeasured 0, merged earlier 0
+integrations reconcile with release-days.mjs
