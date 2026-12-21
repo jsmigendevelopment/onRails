@@ -4,7 +4,7 @@ Load this when you cut a pass into steps, when a step won't pass the thin test, 
 
 ## The picture
 
-One slice, "the shared list", in pass 1. Cut by layer (schema, then API, then screen) and there's nothing to try until the last step. Cut by what a person can do, so each step has something new to try:
+One slice, "the shared list", in pass 1. Cut by layer (schema, API, screen) and nothing can be tried until the last step. Cut by what a person can do, so each step adds something to try:
 
 | # | Step | Try it | Size | Lines |
 |---|---|---|---|---|
@@ -13,13 +13,13 @@ One slice, "the shared list", in pass 1. Cut by layer (schema, then API, then sc
 | 3 | Tick an item off | Click the box next to "milk": it's struck through | 2 | about 150 lines |
 | 4 | See a flatmate's tick | Tick an item in a second browser: the first one shows it within 5 seconds | 3 | about 350 lines |
 
-Each step still goes through every layer, doing the least each layer needs for that one thing: step 1 adds the table, a query, a route and a screen.
+Each step still cuts through every layer, doing the least each needs: step 1 adds the table, a query, a route and a screen.
 
 ## The line estimate
 
-Each step's Lines cell is the changed lines its pull request will have: added plus deleted, tests included, not counting generated files, lockfiles and test fixtures. Review sends big pull requests back far more often.
+Each step's Lines cell is its pull request's changed lines: added plus deleted, tests included, without generated files, lockfiles and test fixtures. Review sends big pull requests back far more often.
 
-- **Estimate by layer.** List the files each layer touches and about how many lines each gets, then add them up. Compare with the nearest merged pull request that did the same kind of thing, if any.
+- **Estimate by layer.** List each layer's files and about how many lines each gets, then add them up. Compare with the nearest merged pull request of the same kind, if any.
 - **Write one total** in the shape the issues check reads: `about 300 lines`, `250-400 lines` or `~0.6k loc`. A range counts at its top.
 - **Aim for about 400.** At 1,000 or more, cut the step again with the ways below.
 - **Only a change that can't be split** writes `exception: <reason>`: a mechanical rename, or a skeleton that copies the stack pack's starter whole. Never "none" or "n/a".
@@ -32,16 +32,16 @@ Take them in order. Stop at the first one that gives steps of size 4 or under.
 2. **By path.** The plainest way first. Sign in with Google is a step; sign in by email link is another.
 3. **By rule.** No rule first, then one rule per step: "Add an item", then "No two items with the same name".
 4. **By data.** One kind of data first: plain text items, then items with a quantity.
-5. **By state.** The screen with data first. Then its empty, error and loading states, each its own step when it's real work.
+5. **By state.** The screen with data first, then its empty, error and loading states, each its own step when it's real work.
 6. **By screen.** A plain form first. Drag to reorder after.
 7. **Plain before nice.** Poll every 5 seconds before live push. A list before search and sort.
 
-**The passes use different cuts.** Pass 1 takes the first two: each verb's plainest path. Pass 2 takes the rules, kinds of data and states. Pass 3 takes the nice versions, speed and polish.
+**The passes use different cuts.** Pass 1 takes the first two: each verb's plainest path. Pass 2 the rules, kinds of data and states. Pass 3 the nice versions, speed and polish.
 
 ## Still too big? The hamburger
 
-1. Write what the step does, in order, as the layers of a burger: *pick a file → send it → store it → show it.*
-2. Under each layer, list three or four ways to do it, crude to good: *paste a link / pick one file / drag in many files.*
+1. Write the step's actions, in order, as a burger's layers: *pick a file → send it → store it → show it.*
+2. Under each layer, list three or four ways, crude to good: *paste a link / pick one file / drag in many files.*
 3. Take the crudest way in each layer that still works. That bite through the whole burger is the step.
 4. Each better way is a later step, often in a later pass.
 
@@ -56,8 +56,8 @@ Take them in order. Stop at the first one that gives steps of size 4 or under.
 
 | It says | Do this |
 |---|---|
-| "is a layer, not a step" | Name the step after what a person does, and cut down through screen, logic and data in one step. |
-| "has no try line", "a developer's check" | Write what the person does on the test site and what they see. Nothing to see? Fold it into the next step that shows something. |
+| "is a layer, not a step" | Name it after what a person does; cut through screen, logic and data in one step. |
+| "has no try line", "a developer's check" | Write what the person does on the test site and sees. Nothing to see? Fold it into the next step that shows something. |
 | "size N is above 4 with no reason", "steps are above size 4" | Cut with the seven ways, biggest steps first (no more than one step in three may be big). Truly can't be cut? Write why after the number. |
 | "the line estimate is N lines, 1,000 or more" | Cut with the seven ways; a big estimate often hides a second verb, rule or state. Give each new step its own estimate. |
 | "has no line estimate", "no Lines column", "fails the issue's Size check" | Add the Lines column after Size, with one total per step as in "The line estimate". |
