@@ -1,22 +1,24 @@
-// #3199 slice 5: replays two saved research routes that end at the handoff for a finished research result, through
-// scripts/lean/reference-cost.mjs (unchanged), once per skill tree. Synthetic logs only: no scenario run, no model call.
+// #3203 slice 4 (route 1 first traced for #3199 slice 5): replays two saved research routes that end where a new
+// finding reaches its destination, through scripts/lean/reference-cost.mjs (unchanged), once per skill tree.
+// Synthetic logs only: no example task is run, no model call.
 //
-// Both routes: repo mode, below Full, a research worker resuming after step 2 with the draft written and its
-// provenance recorded, so dossier.md's intro sends it straight to "Check and land it".
-// Route 1, scripts/lean/examples/research-capture/first.txt: the dossier is ready for capture (fact-check done, row added).
+// Both routes: below Full, a research worker resuming after step 2 with the draft written, its provenance recorded,
+// the fact-check done and the index row added, so dossier.md's intro sends it straight to "Check and land it".
+// Route 1, scripts/lean/examples/research-capture/first.txt: a new repo finding below Full (step 0 returns repo).
 //   research/SKILL.md                  the skill entry
 //   research/references/dossier.md     step 2: "Load references/dossier.md before step 3"; step 7's check passes
 //   research/references/capture.md     step 9: a new dossier in repo mode below Full, "follow references/capture.md"
 //   research/references/library.md     capture.md: "Find the library as library.md says"; a library is set, so
 //                                      "Capture" in the same file. The library's own manifest and schema are not kit files.
-// Route 2, second.txt: a required part is missing: the index row says current but provenance.json has no fact-check entry.
+// Route 2, second.txt: a direct library contribution (step 0 verifies a private library).
 //   research/SKILL.md                  the skill entry
-//   research/references/dossier.md     step 7's check fails ("no fact-check entry ... mark it draft"); step 5 needs a
-//                                      fresh session to check every claim
-//   research/references/provenance.md  the references row for "starting a helper or fact-checker"
-//   (step 9 skipped: capture.md loads only "once it passes step 7's check", so capture.md and library.md stay closed)
-// Shared cost: research/SKILL.md and research/references/dossier.md, read once on each route. Route 1 adds capture.md
-// and library.md; route 2 adds provenance.md instead. Both routes stop at the handoff, before step 10's recommendation.
+//   research/references/library.md     step 2: in private mode, follow "Write directly to the library" in library.md
+//                                      before the brief; it finishes with "Capture" steps 6-8 in the same file
+//   research/references/dossier.md     step 2: "Load references/dossier.md before step 3"
+//   (step 9 skipped: "In private mode the dossier is already in the library (step 2)", and step 2 goes straight to
+//   step 10 after the library pull request, so capture.md stays closed)
+// Shared cost: SKILL.md, dossier.md and library.md, read once on each route. Only route 1 adds capture.md. Both routes
+// stop once the library pull request is open, before step 10's recommendation.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -31,9 +33,9 @@ const EXAMPLES = join(REPO, "scripts/lean/examples/research-capture");
 const TREES = [".agents/skills", ".claude/skills"];
 const ROUTES = {
   "first.txt": { research: { entry: 1, references: ["dossier.md", "capture.md", "library.md"] } },
-  "second.txt": { research: { entry: 1, references: ["dossier.md", "provenance.md"] } },
+  "second.txt": { research: { entry: 1, references: ["library.md", "dossier.md"] } },
 };
-const SHARED = ["research/SKILL.md", "research/references/dossier.md"];
+const SHARED = ["research/SKILL.md", "research/references/dossier.md", "research/references/library.md"];
 const ZERO = { entryReads: 0, entryBytes: 0, referenceReads: 0, referenceBytes: 0, unresolved: 0, loadWeighted: 0 };
 
 /** UTF-8 byte size, measured from the file's text, independently of reference-cost.mjs's inventory. */
@@ -53,39 +55,38 @@ function expected(tree, skill, step) {
   return { entryReads: step.entry, entryBytes, referenceReads: step.references.length, referenceBytes, unresolved: 0, loadWeighted: reads * bytes(tree, `${skill}/SKILL.md`) };
 }
 
-test("AC-12-5: the route choices match the current research skill, its references and its check", () => {
+test("AC-12-4: the route choices match the current research skill and its references", () => {
   for (const tree of TREES) {
     const read = (rel) => readFileSync(join(REPO, tree, "research", rel), "utf8");
     const skill = read("SKILL.md");
     const step = (n) => skill.split("\n").find((l) => l.startsWith(`${n}. `)) ?? "";
     assert.match(skill, /Load `references\/dossier\.md` before step 3/, `${tree}: step 2 loads dossier.md for a new dossier`);
+    assert.match(step(2), /In `private` mode, follow "Write directly to the library" in `references\/library\.md` before committing the brief/, `${tree}: step 2 sends private research to library.md`);
+    assert.match(skill, /Go straight to step 10 after the library pull request\./, `${tree}: private research skips step 9`);
     assert.match(step(9), /^9\. \*\*Capture a new dossier to the library\*\* in `repo` mode below Full: follow \[?`references\/capture\.md`/, `${tree}: step 9 picks capture.md`);
+    assert.match(step(9), /In `private` mode the dossier is already in the library \(step 2\)\./, `${tree}: step 9 skips capture in private mode`);
     assert.match(skill, /\| `references\/capture\.md` \| Step 9: a new dossier in `repo` mode below Full\. \|/, `${tree}: the capture row agrees`);
-    assert.match(skill, /\| `references\/library\.md` \| [^|]*`capture\.md` sends you there\. \|/, `${tree}: the library row follows capture.md`);
-    assert.match(skill, /\| `references\/provenance\.md` \| [^|]*starting a helper or fact-checker[^|]*\|/, `${tree}: the provenance row covers starting a fact-checker`);
+    assert.match(skill, /\| `references\/library\.md` \| Writing directly to the private library, or `capture\.md` sends you there\. \|/, `${tree}: the library row covers both routes`);
 
     const dossier = read("references/dossier.md");
     assert.match(dossier, /Draft written and its provenance recorded\? Read only this intro and "Check and land it"\./, `${tree}: a finished draft resumes at "Check and land it"`);
-    assert.match(dossier, /^5\. \*\*Fact-check before anyone acts on it\.\*\* A fresh session[^\n]*Until then the dossier is `draft`\./m, `${tree}: step 5 needs a fresh fact-check session`);
-    assert.match(dossier, /^7\. \*\*Check it\.\*\*[^\n]*Done when it passes\./m, `${tree}: step 7 is the check`);
     assert.match(dossier, /Then go back to `SKILL\.md` step 9\./, `${tree}: dossier.md returns to step 9`);
 
     const capture = read("references/capture.md");
-    assert.match(capture, /Load this for a new dossier in `repo` mode below Full, once it passes step 7's check\./, `${tree}: capture.md needs a passing check`);
+    assert.match(capture, /Load this for a new dossier in `repo` mode below Full, once it passes step 7's check\./, `${tree}: capture.md is for repo mode`);
     assert.match(capture, /Find the library as `library\.md` says/, `${tree}: capture.md sends you to library.md`);
 
     const library = read("references/library.md");
+    assert.match(library, /^## Write directly to the library$/m, `${tree}: library.md holds the direct write`);
+    assert.match(library, /Finish with Capture steps 6–8\./, `${tree}: the direct write finishes in the same file`);
     assert.match(library, /`library` set\? Go to "Capture"\./, `${tree}: a set library goes to "Capture"`);
     assert.match(library, /^## Capture$/m, `${tree}: "Capture" is in library.md`);
-
-    const check = read("scripts/check-research.mjs");
-    assert.match(check, /no fact-check entry, so the dossier can't be \$\{status\}: mark it draft/, `${tree}: a current dossier without a fact-check fails the check`);
   }
 });
 
 for (const [file, route] of Object.entries(ROUTES)) {
   for (const tree of TREES) {
-    test(`AC-12-5: ${file} replayed against ${tree} accounts for its entry and reference reads with zero unresolved`, () => {
+    test(`AC-12-4: ${file} replayed against ${tree} accounts for its entry and reference reads with zero unresolved`, () => {
       const r = replay(tree, join(EXAMPLES, file));
       assert.equal(r.files, 1);
       for (const [skill, row] of Object.entries(r.skills)) {
@@ -101,18 +102,18 @@ for (const [file, route] of Object.entries(ROUTES)) {
   }
 }
 
-test("AC-12-5: both routes carry the shared entry and dossier.md; only the ready route adds capture.md and library.md", () => {
+test("AC-12-4: both routes carry the shared entry, dossier.md and library.md; only the repo route adds capture.md", () => {
   for (const tree of TREES) {
     const [first, second] = ["first.txt", "second.txt"].map((f) => replay(tree, join(EXAMPLES, f)));
     const shared = SHARED.reduce((t, rel) => t + bytes(tree, rel), 0);
     const total = (r) => r.totals.entryBytes + r.totals.referenceBytes;
-    assert.equal(total(first) - shared, bytes(tree, "research/references/capture.md") + bytes(tree, "research/references/library.md"));
-    assert.equal(total(second) - shared, bytes(tree, "research/references/provenance.md"));
+    assert.equal(total(first) - shared, bytes(tree, "research/references/capture.md"));
+    assert.equal(total(second), shared);
     assert.deepEqual([first.skills.research.referenceReads, second.skills.research.referenceReads], [3, 2]);
   }
 });
 
-test("AC-12-5 catches: a ready route without the capture.md read, or with it charged as an entry, no longer matches", () => {
+test("AC-12-4 catches: a repo route without the capture.md read, or with it charged as an entry, no longer matches", () => {
   const tree = TREES[0];
   const replayText = (text) => {
     const dir = tmp("onrails-lean-capture-");
@@ -128,7 +129,7 @@ test("AC-12-5 catches: a ready route without the capture.md read, or with it cha
   assert.notEqual(variants.omitted, original);
   assert.notEqual(variants.asEntry, original);
   const omitted = replayText(variants.omitted).skills.research;
-  assert.notDeepEqual(omitted, want, "a ready route that skips capture.md must not pass as route 1");
+  assert.notDeepEqual(omitted, want, "a repo route that skips capture.md must not pass as route 1");
   assert.equal(omitted.referenceReads, 2);
   const asEntry = replayText(variants.asEntry);
   assert.notDeepEqual(asEntry.skills.research, want, "capture.md priced as another entry must not pass as route 1");
