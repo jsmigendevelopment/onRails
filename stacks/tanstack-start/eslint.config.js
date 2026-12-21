@@ -242,6 +242,18 @@ export default tseslint.config(
     rules: { 'local/server-fn-validator-pass-through': 'error' },
   },
   {
+    // A server function enforces what its middleware collects, before any work (#3630): withActor
+    // with asActor(context.actor, ...), and asHuman(context.human, ...) when withHumanCheck is there.
+    // A function anyone may call is declared here by file and export, one at a time, never a folder.
+    files: ['src/**/*.{ts,tsx}'],
+    rules: {
+      'local/server-fn-protection': [
+        'error',
+        { public: [{ file: 'src/server/public-config.functions.ts', export: 'getPublicConfig' }] },
+      ],
+    },
+  },
+  {
     files: ['src/modules/*/ui/views/**/*.{ts,tsx}'],
     rules: { 'local/view-reads': 'error' },
   },

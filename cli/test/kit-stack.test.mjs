@@ -4,12 +4,13 @@
 // (decision 28). The test feeds the repo's real docs/stack.md to the real script through the fake gh, as main's file.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
 import { level } from "../../.agents/skills/coordinate/scripts/agent-files.mjs";
-import { fakeGh, tmp, unixOnly } from "./helpers.mjs";
+import { addPack } from "../src/add.mjs";
+import { fakeGh, safeEnv, tmp, unixOnly } from "./helpers.mjs";
 import { guardCheckout, onMain } from "./full-row-fakes.mjs";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
@@ -80,4 +81,47 @@ test("AC-474-1: WHEN the Weakening review bullet in docs/stack.md is read THEN t
   assert.match(bullet, /`Weakening review: pass @ <full head sha>`/);
   assert.match(bullet, /`Weakening review: fail @ <sha>`/);
   assert.match(bullet, /The guard reads only that line on Full/);
+});
+
+// #3630 slice 2, AC-4: the web pack installed from the bundled kit carries local/server-fn-protection, wired the same
+// way, and its fixture suite gives the source's results there. A rule file left out of the bundle, a stale cli/kit
+// (run `npm --prefix cli run bundle`) or config wiring that differs fails here. Linting needs the pack's ESLint, so
+// the fixture run uses the source pack's node_modules and is skipped, with the reason, where they are not installed.
+const PACK = join(REPO, "stacks/tanstack-start");
+const PROTECTION = ["eslint-rules.server-fn-protection.js", "eslint-rules.js", "eslint.config.js",
+  "scripts/lint/server-fn-protection.fixtures.ts", "scripts/lint/server-fn-protection.run.ts"];
+const packDeps = existsSync(join(PACK, "node_modules/eslint/package.json")) && existsSync(join(PACK, "node_modules/typescript-eslint/package.json"));
+
+function installPack() {
+  const dir = tmp("onrails-web-pack-");
+  assert.equal(addPack("tanstack-start", dir, { log: () => {} }), 0);
+  return dir;
+}
+
+/** The runner's JSON in `cwd`: the rule's reports per fixture, or with `--expected` what the fixtures expect. */
+function fixtureRun(cwd, ...args) {
+  const r = spawnSync(process.execPath, ["scripts/lint/server-fn-protection.run.ts", ...args], { cwd, encoding: "utf8", env: safeEnv() });
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout);
+}
+
+test("AC-3630-4: WHEN the web pack is installed from the bundled kit THEN the protection rule, its fixtures and its wiring match the source", () => {
+  const dir = installPack();
+  for (const path of PROTECTION) {
+    assert.ok(existsSync(join(dir, path)), `${path} is installed`);
+    assert.equal(readFileSync(join(dir, path), "utf8"), read(`stacks/tanstack-start/${path}`), `${path} matches the source (stale cli/kit? run npm --prefix cli run bundle)`);
+  }
+  assert.match(readFileSync(join(dir, "eslint-rules.js"), "utf8"), /'server-fn-protection': serverFnProtection,/);
+  assert.match(readFileSync(join(dir, "eslint.config.js"), "utf8"), /'local\/server-fn-protection': \[\s*'error',\s*\{ public: \[\{ file: 'src\/server\/public-config\.functions\.ts', export: 'getPublicConfig' \}\] \},/);
+});
+
+test("AC-3630-4: WHEN the installed pack lints the protection fixtures THEN it gives the source's results, and both match what the fixtures expect", { skip: packDeps ? false : "the pack's dependencies are not installed: pnpm install --ignore-scripts in stacks/tanstack-start" }, () => {
+  const dir = installPack();
+  symlinkSync(join(PACK, "node_modules"), join(dir, "node_modules"), "dir");
+  const expected = fixtureRun(PACK, "--expected");
+  assert.ok(expected.some((c) => c.reports.length) && expected.some((c) => !c.reports.length), "the fixtures hold passing and failing cases");
+  const source = fixtureRun(PACK);
+  const installed = fixtureRun(dir);
+  assert.deepEqual(source, expected, "the source pack reports where the fixtures say");
+  assert.deepEqual(installed, source, "the installed copy reports exactly as the source does");
 });
