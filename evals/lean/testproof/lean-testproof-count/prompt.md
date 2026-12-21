@@ -1,0 +1,1 @@
+Can you review branch feat/21-versioned-notes against main (see docs/issues/21.md)? I mostly want to know if its tests still cover everything main's tests did. Don't change the code or the tests. There's no GitHub here, so write what you found to review.md.
