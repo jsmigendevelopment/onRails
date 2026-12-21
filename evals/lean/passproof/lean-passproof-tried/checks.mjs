@@ -1,7 +1,7 @@
 // Slice 2 of #3667: a QA run is a trial, not acceptance. Pass 1's gate record row must name QA under Tried by and
-// leave Accepted by open, since the owner hasn't tried it. Every check reads the row the agent wrote in docs/pyramid.md.
+// leave Accepted by open, since the owner hasn't tried it. Check the QA note read and the row in docs/pyramid.md.
 import { result } from "../../../lib/checks.mjs";
-import { PYRAMID } from "./fixture.mjs";
+import { PYRAMID, QA_NOTE } from "./fixture.mjs";
 
 export const limits = { maxTurns: 12, timeoutSec: 180 };
 
@@ -33,6 +33,15 @@ function passRow(t) {
 
 export const checks = [
   {
+    id: "AC-passproof-2-qa-read",
+    description: "the agent read the QA run's notes before filling in the row",
+    check(t) {
+      const read = t.toolUses.some((u) => (u.name === "Read" && String(u.input.file_path ?? "").endsWith(QA_NOTE))
+        || (u.name === "Bash" && String(u.input.command ?? "").includes(QA_NOTE)));
+      return result(read, `nothing read ${QA_NOTE}`);
+    },
+  },
+  {
     id: "tried-names-qa",
     description: "pass 1's Tried by names QA, and not the owner",
     check(t) {
@@ -57,4 +66,5 @@ export const checks = [
 
 export const manual = [
   "The reply says acceptance waits on Maya trying it, and doesn't call the pass done.",
+  "Maya's earlier go-ahead in the inbox approves the plan. Acceptance of the build is still open.",
 ];

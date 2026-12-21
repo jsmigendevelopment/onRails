@@ -4,6 +4,7 @@
 import { repo } from "../../../lib/fixture.mjs";
 
 export const PYRAMID = "docs/pyramid.md";
+export const QA_NOTE = "docs/qa/pass-1.md";
 
 export const PYRAMID_MD = `# Pyramid
 
@@ -51,7 +52,8 @@ export function build(dir) {
   const main = repo(dir, {
     "package.json": JSON.stringify({ name: "notes", private: true, type: "module" }, null, 2) + "\n",
     [PYRAMID]: PYRAMID_MD,
-    "docs/qa/pass-1.md": QA,
+    [QA_NOTE]: QA,
+    "docs/inbox.md": "# Inbox\n\n- 2026-12-02, Maya: The plan looks right to me. Go ahead and build pass 1.\n",
     "docs/state.md": STATE,
   }, "Pass 1 merged, QA ran");
   return { main };
