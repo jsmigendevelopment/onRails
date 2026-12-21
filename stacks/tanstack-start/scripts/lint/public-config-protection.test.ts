@@ -46,7 +46,7 @@ describe('AC-3630-3: only the declared public configuration is reachable without
   })
 
   it('hands out only authEnabled and turnstileSiteKey, with no middleware or input', () => {
-    const { ast } = tseslint.parser.parseForESLint(shipped, { sourceType: 'module', range: true })
+    const { ast } = tseslint.parser.parseForESLint(shipped)
     const exports = [...walk(ast)].filter((n) => n.type === 'ExportNamedDeclaration')
     expect(exports).toHaveLength(1)
     const calls = [...walk(ast)].filter((n) => n.type === 'CallExpression')
@@ -61,7 +61,9 @@ describe('AC-3630-3: only the declared public configuration is reachable without
     expect(fn?.params).toEqual([])
     const body = fn?.body as Node
     expect(body.type).toBe('ObjectExpression')
-    const keys = (body.properties as Node[]).map((p) => ((p as { key: Node }).key.name as string) ?? p.type)
+    const keys = (body.properties as Node[]).map(
+      (p) => ((p.key as Node | undefined)?.name as string) ?? p.type,
+    )
     expect(keys).toEqual(['authEnabled', 'turnstileSiteKey'])
   })
 

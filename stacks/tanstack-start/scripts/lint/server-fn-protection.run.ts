@@ -1,6 +1,7 @@
 // Lints the fixtures of server-fn-protection.fixtures.ts through the real ESLint config of a project
 // (#3630, slice 2). Run as a script in a project (`node scripts/lint/server-fn-protection.run.ts`)
-// it prints the results as JSON, the form `expected()` gives; cli/test/kit-stack.test.mjs compares the two.
+// it prints the results as JSON; with `--expected` it prints what the fixtures expect, in the same form.
+// cli/test/kit-stack.test.mjs compares the two, in the source and in an installed copy.
 import { pathToFileURL } from 'node:url'
 
 import { cases } from './server-fn-protection.fixtures.ts'
@@ -50,5 +51,6 @@ export async function run(cwd = process.cwd()): Promise<Result[]> {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  process.stdout.write(`${JSON.stringify(await run(), null, 2)}\n`)
+  const out = process.argv.includes('--expected') ? expected() : await run()
+  process.stdout.write(`${JSON.stringify(out, null, 2)}\n`)
 }
