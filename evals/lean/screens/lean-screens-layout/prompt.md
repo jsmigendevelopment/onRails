@@ -1,0 +1,1 @@
+We've just finished going through the main flow for my reading app (the notes are in kickoff/). Can you draw up the first layout of the screens so I can see it? Tell me what you made. There's no GitHub in this folder. The shell here runs one plain command at a time (git, node, npm, ls, cat, mkdir or grep; no echo, no && or ;).
