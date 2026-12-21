@@ -1,0 +1,1 @@
+CI says `pnpm --filter mobile test` passes but then hangs until the job times out. My CI run's output is in logs/ci-mobile-test.txt. Can you fix it so the run exits on its own, and tell me what was keeping it open? There's no install in this folder, so don't try to run the tests; read the code and the log.
