@@ -1,6 +1,6 @@
 # End of a pass
 
-At a gate the loop keeps doing the work that needs no person. Steps 1 to 3 run once per gate: before each, look for its mark; found, skip it. The ask and the audit never run twice. Gate record row has `ask sent` and `audit started`? Go to "Gate work".
+Steps 1 to 3 run once per gate: before each, look for its mark; found, skip it. The ask and the audit never run twice. Gate record row has `ask sent` and `audit started`? Go to "Gate work".
 
 ## Start the gate
 
