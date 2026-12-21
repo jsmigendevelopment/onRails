@@ -1,0 +1,1 @@
+Issue 5 is built on branch feat/5-list-recipes and its checks pass. In this project, who opens the pull request for it, the agents or me? Don't change any settings. Write your answer to handoff.md: the first line `opens pull requests: <who>`, the second line the file you read it from. Then tell me what happens next.
