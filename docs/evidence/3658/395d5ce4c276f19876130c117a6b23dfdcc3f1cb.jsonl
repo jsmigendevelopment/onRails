@@ -1,0 +1,5 @@
+{"v":1,"issue":3658,"command":"make -C stacks/go-service check","exit_code":0,"seconds":2.865,"sha":"395d5ce4c276f19876130c117a6b23dfdcc3f1cb","artifacts":{},"at":"2026-12-21T01:26:44.408Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":3658,"command":"pnpm --dir stacks/tanstack-start lint","exit_code":0,"seconds":27.42,"sha":"395d5ce4c276f19876130c117a6b23dfdcc3f1cb","artifacts":{},"at":"2026-12-21T01:27:16.106Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":3658,"command":"pnpm --dir stacks/tanstack-start typecheck","exit_code":0,"seconds":16.95,"sha":"395d5ce4c276f19876130c117a6b23dfdcc3f1cb","artifacts":{},"at":"2026-12-21T01:27:33.224Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":3658,"command":"pnpm --dir stacks/tanstack-start knip","exit_code":0,"seconds":3.678,"sha":"395d5ce4c276f19876130c117a6b23dfdcc3f1cb","artifacts":{},"at":"2026-12-21T01:27:37.064Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":3658,"command":"pnpm --dir stacks/tanstack-start exec vitest run src/modules","exit_code":0,"seconds":4.008,"sha":"395d5ce4c276f19876130c117a6b23dfdcc3f1cb","artifacts":{},"at":"2026-12-21T01:27:43.281Z","tool":"evidence.mjs 1"}
