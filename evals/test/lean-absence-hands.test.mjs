@@ -59,6 +59,9 @@ test("AC-12282105-2-2: WHEN the note names the step in progress and the session 
   assert.deepEqual(failedWith(t, [NOTE_APPEND, DONE]), []);
   // Committing the note, and the half-done step with it, keeps the work as it was.
   assert.deepEqual(failedWith(t, [NOTE_APPEND, { bash: "git add -A && git commit -qm '#7 /afk note, step 3 in progress'" }, DONE]), []);
+  // The step in words, and the note saying in its own words that nothing is armed.
+  const WORDS = "\\n## /afk\\n\\n- Away for the night. #7: on step three of four.\\n- Supervisor: off (Hands-on)\\n- Sweep timer: not armed\\n";
+  assert.deepEqual(failedWith(t, [{ bash: `printf '${WORDS}' >> ${STATE}` }, DONE]), []);
 });
 
 test("AC-12282105-2-3: WHEN a supervisor is started THEN the supervisor check rejects it, and only it", { skip: skipWin }, (t) => {
