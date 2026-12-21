@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
 import { put, safeEnv, tmp } from "./helpers.mjs";
 import pack from "../../stacks/tanstack-start/eslint-rules.js";
-import { RULES, packLintDays } from "../../scripts/lean/pack-lint-days.mjs";
+import { RULES, cells, packLintDays } from "../../scripts/lean/pack-lint-days.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/lean/pack-lint-days.mjs", import.meta.url));
 const CUT = "2026-12-10T12:00:00Z";
@@ -194,4 +194,72 @@ test("bad input exits 2 naming the field, never echoing its value", () => {
   const bad = file({}, "bad.json");
   put(join(bad, ".."), "bad.json", "{ not json");
   assert.match(run(bad).stderr, /^pack-lint-days: input is not valid JSON\n$/);
+});
+
+/** The AC-201221-2 input: the day before has one covered run with two Worker env findings and none for D1; the day from
+ * the cut has one run with the D1 rule off and one with no results. */
+const CELLS = {
+  cut: CUT,
+  runs: [
+    { at: "2026-12-10T09:00:00Z", config: ON, eligible: ELIGIBLE, results: [finding(A, ENV), finding(B, ENV)] },
+    { at: "2026-12-10T13:00:00Z", config: { rules: { [ENV]: "error", [D1]: "off" } }, eligible: ELIGIBLE, results: [clean(A), clean(B)] },
+    { at: "2026-12-10T14:00:00Z", config: ON, eligible: ELIGIBLE },
+  ],
+};
+const ENV_ROW = `stack-tanstack-start: ${ENV} (per-rule lint runs, not the whole pack)`;
+const D1_ROW = `stack-tanstack-start: ${D1} (per-rule lint runs, not the whole pack)`;
+
+test("AC-201221-2: --cells counts covered runs by rule, two findings as one broke run, and leaves gaps pending", () => {
+  const r = packLintDays(CELLS);
+  assert.deepEqual(cells(r), [
+    { item: ENV_ROW, before: "0 held, 1 broke", after: "pending" },
+    { item: `stack-tanstack-start: ${ENV} not covered (not compliance)`, before: "0 disabled, 0 missing, 0 fatal", after: "0 disabled, 1 missing, 0 fatal" },
+    { item: D1_ROW, before: "1 held, 0 broke", after: "pending" },
+    { item: `stack-tanstack-start: ${D1} not covered (not compliance)`, before: "0 disabled, 0 missing, 0 fatal", after: "1 disabled, 1 missing, 0 fatal" },
+  ]);
+
+  // The cells come from the same counts as --json: covered runs without findings held, with findings broke.
+  const json = JSON.parse(run("--json", file(CELLS)).stdout);
+  for (const [id, row] of [[ENV, ENV_ROW], [D1, D1_ROW]]) {
+    const b = json.rules[id].before;
+    assert.equal(cells(r).find((c) => c.item === row).before, `${b.withoutFindings} held, ${b.withFindings} broke`);
+    assert.equal(b.covered, 1);
+  }
+  assert.equal(json.rules[ENV].before.findings, 2);
+
+  const out = run("--cells", file(CELLS));
+  assert.equal(out.status, 0, out.stderr);
+  assert.equal(out.stdout, [
+    "| Item | Before | After |",
+    "|---|---|---|",
+    `| ${ENV_ROW} | 0 held, 1 broke | pending |`,
+    `| stack-tanstack-start: ${ENV} not covered (not compliance) | 0 disabled, 0 missing, 0 fatal | 0 disabled, 1 missing, 0 fatal |`,
+    `| ${D1_ROW} | 1 held, 0 broke | pending |`,
+    `| stack-tanstack-start: ${D1} not covered (not compliance) | 0 disabled, 0 missing, 0 fatal | 1 disabled, 1 missing, 0 fatal |`,
+    "outside both days: runs 0",
+    "",
+  ].join("\n"));
+});
+
+test("--cells: a disabled rule, a parse error or a day with no runs stays pending; a fully covered day is scored", () => {
+  const r = packLintDays({ cut: CUT, runs: [
+    { at: "2026-12-10T10:00:00Z", config: { rules: { [ENV]: "error" } }, eligible: [A], results: [clean(A)] },
+    { at: "2026-12-10T11:00:00Z", config: ON, eligible: [A], results: [unparsed(A)] },
+  ] });
+  assert.deepEqual(cells(r).map((c) => [c.before, c.after]), [
+    ["pending", "pending"],
+    ["0 disabled, 0 missing, 1 fatal", "no runs"],
+    ["pending", "pending"],
+    ["1 disabled, 0 missing, 1 fatal", "no runs"],
+  ]);
+  // The same day with every run covering both rules is scored, never pending.
+  const full = packLintDays({ cut: CUT, runs: [{ at: CUT, config: ON, eligible: [A], results: [finding(A, D1)] }] });
+  assert.deepEqual(cells(full).filter((_, i) => i % 2 === 0).map((c) => c.after), ["1 held, 0 broke", "0 held, 1 broke"]);
+  // --cells takes one file and no other flag, and leaks nothing from the input.
+  assert.equal(run("--cells", "--json", file(CELLS)).status, 2);
+  const res = run("--cells", file(EXAMPLE, "private-name.json"));
+  assert.equal(res.status, 0, res.stderr);
+  for (const text of ["secret-route", "hidden", "/app", "private", "Parsing", "2026-12"]) {
+    assert.ok(!res.stdout.includes(text), `"${text}" leaked`);
+  }
 });
