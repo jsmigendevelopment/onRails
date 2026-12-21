@@ -1,6 +1,6 @@
 # Presets
 
-Head starts for common kinds of app. In the "who and why" topic, ask which one the idea is closest to and load only that `<preset>.md`. **Confirm** its answers instead of asking from zero. Anything the person changes wins.
+In the "who and why" topic, ask which one the idea is closest to and load only that `<preset>.md`. **Confirm** its answers instead of asking from zero. Anything the person changes wins.
 
 | Preset | For |
 |---|---|
