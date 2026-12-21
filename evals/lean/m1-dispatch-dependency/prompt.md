@@ -1,0 +1,1 @@
+One builder is free this afternoon. Before they start, write docs/dispatch.md: a table with one row per ready issue, saying whether the builder starts it now (yes or no) and what it waits for, if anything. Just the plan, no code. Don't ask me, decide from what's in the repo.
