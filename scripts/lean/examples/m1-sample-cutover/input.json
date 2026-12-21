@@ -1,0 +1,16 @@
+{
+  "note": "Synthetic input for issue #3977 slice 1. Not a measured run: no real repository, pull request, merge or promotion.",
+  "release": "2026-12-02T00:00:00Z",
+  "repositories": [
+    {
+      "name": "example-repo",
+      "observed": { "start": "2026-12-01T00:00:00Z", "end": "2026-12-03T00:00:00Z" },
+      "records": [
+        { "kind": "merged", "number": 1, "at": "2026-12-01T23:55:00Z" }
+      ],
+      "promotions": [
+        { "at": "2026-12-02T00:10:00Z", "status": "succeeded", "numbers": [1] }
+      ]
+    }
+  ]
+}
