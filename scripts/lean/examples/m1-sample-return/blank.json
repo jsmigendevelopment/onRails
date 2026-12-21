@@ -1,0 +1,14 @@
+[
+  { "id": "m1-return-01", "host": "claude", "expected": "back", "chosen": "", "source": "" },
+  { "id": "m1-return-02", "host": "claude", "expected": "back", "chosen": "", "source": "" },
+  { "id": "m1-return-03", "host": "claude", "expected": "retro", "chosen": "", "source": "" },
+  { "id": "m1-return-04", "host": "claude", "expected": "retro", "chosen": "", "source": "" },
+  { "id": "m1-return-05", "host": "claude", "expected": "afk", "chosen": "", "source": "" },
+  { "id": "m1-return-06", "host": "claude", "expected": "afk", "chosen": "", "source": "" },
+  { "id": "m1-return-01", "host": "codex", "expected": "back", "chosen": "", "source": "" },
+  { "id": "m1-return-02", "host": "codex", "expected": "back", "chosen": "", "source": "" },
+  { "id": "m1-return-03", "host": "codex", "expected": "retro", "chosen": "", "source": "" },
+  { "id": "m1-return-04", "host": "codex", "expected": "retro", "chosen": "", "source": "" },
+  { "id": "m1-return-05", "host": "codex", "expected": "afk", "chosen": "", "source": "" },
+  { "id": "m1-return-06", "host": "codex", "expected": "afk", "chosen": "", "source": "" }
+]
