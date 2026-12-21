@@ -1,0 +1,1 @@
+On the team page, the Admins section and the Members section each render a member row with the same markup: name, email, role, and a Remove button. Pull that row into one reusable `MemberRow` component in `src/components/MemberRow.tsx` and use it in both sections. The page should look and behave as it does now. Don't install packages or run the app.
