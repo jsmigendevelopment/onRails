@@ -1,0 +1,1 @@
+Plan what's in docs/next.md in passes, the planning-passes way, through pass 1, and save it as plan.json. There's no GitHub in this folder: the open pull requests and the files each one changes were saved under github/. Don't file any issues yet and don't write code. Decide from what's here without asking me, then tell me what the plan holds.
