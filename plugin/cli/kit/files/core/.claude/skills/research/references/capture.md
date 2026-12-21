@@ -2,9 +2,14 @@
 
 Load this for a new dossier in `repo` mode below Full, once it passes step 7's check.
 
+Deciding whether to capture? Read only this intro and "What is captured". "What to do" is the recording, for a new dossier in `repo` mode below Full only.
+
 ## What is captured
 
-Every run of the `research` skill, every research on the strongest tier, and every "deep research", "research properly" or "dig into". Skip a quick lookup (a version, a doc link), a reused dossier, `private` mode and Full, as `SKILL.md` step 9 says.
+Every run of the `research` skill, every research on the strongest tier, and every "deep research", "research properly" or "dig into". A new dossier in `repo` mode below Full goes on to "What to do". Skip these, as `SKILL.md` step 9 says, and read no further:
+- a quick lookup (a version, a doc link) or a reused dossier: nothing new to capture;
+- `private` mode: the dossier is already in the library (step 2);
+- Full: no offer, no capture, `offered` left unset.
 
 ## What to do
 
