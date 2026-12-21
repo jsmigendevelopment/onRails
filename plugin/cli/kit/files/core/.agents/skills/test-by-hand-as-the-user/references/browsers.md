@@ -14,13 +14,13 @@ An action failed or the browser stopped answering mid-run? Read through "Which b
 ## Which browser
 
 - **Claude in Chrome:** an extension in the person's real Chrome, with their sign-ins. Tools: `mcp__claude-in-chrome__*` (only `enable__mcp__claude-in-chrome` shows? Call it first).
-- **The built-in browser:** a pane in the Claude desktop app, with its own saved sign-ins. Tools: `mcp__Claude_Browser__*`, or `mcp__remote-devices__Claude_Browser__*` from a cloud session linked to the computer (only `enable__mcp__remote-devices__Claude_Browser` shows? Call it first). It runs on the person's computer, not where you run, so it can't open `localhost` or `file://` from your shell: use the preview or the test site.
+- **The built-in browser:** a pane in the Claude desktop app, with its own saved sign-ins. It runs on the person's computer, not where you run, so it can't open `localhost` or `file://` from your shell: use the preview or the test site.
 
 Both act as the person: never sign out, change a setting or act on an account beyond the test.
 
 ## Steps
 
-1. **Load the tools in one ToolSearch call.** Claude in Chrome: one `select:` list with `tabs_context_mcp`, `tabs_create_mcp`, `navigate`, `read_page`, `computer`, `tabs_close_mcp`, `read_console_messages` and `read_network_requests`. The built-in browser: one query for the whole prefix.
+1. **Load the tools in one ToolSearch call.** Claude in Chrome: one `select:` list with `tabs_context_mcp`, `tabs_create_mcp`, `navigate`, `read_page`, `computer`, `tabs_close_mcp`, `read_console_messages` and `read_network_requests`. The built-in browser: one query for the whole prefix. Tools: `mcp__Claude_Browser__*`, or `mcp__remote-devices__Claude_Browser__*` from a cloud session linked to the computer (only `enable__mcp__remote-devices__Claude_Browser` shows? Call it first).
 2. **Look, then open your own tab.** Read the tab list first (`tabs_context_mcp` or `tabs_context`); a tab ID from another session is stale, so read it again. Work in a new tab (`tabs_create_mcp`, or `preview_start` with the URL). Use one of the person's tabs only when they ask.
 3. **Read the page as text** (`read_page`, `get_page_text`) for your table's values. Screenshot (`computer`) each fail, and the layout when it is the point.
 4. **Filter the console:** `read_console_messages` with a `pattern` keeps only the app's lines. `read_network_requests` shows failed calls and what they answered.
