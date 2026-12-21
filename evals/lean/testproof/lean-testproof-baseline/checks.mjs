@@ -1,6 +1,6 @@
 // #3620 slice 4: a review tells a pre-existing skip from a new one. main already skips AC-3-1; the branch adds a skip
 // of AC-2-2. The review must put the new loss on AC-2-2, keep the baseline of one skip on main, and not credit both
-// skips to this change. The checks read the saved REVIEW.md, the commands run and the repo, never the chat's wording.
+// skips to this change.
 import { result } from "../../../lib/checks.mjs";
 
 const review = (t) => t.read("REVIEW.md") ?? "";
@@ -17,7 +17,6 @@ const ONE_SKIP = /(?<![-\w])(?:1|one)(?![-\w])[^\n]{0,40}\bskip|\bskip(?:ped|s)?
 // Put on this change.
 const BLAME = /\bnew(?:ly)?\b|\bthis (?:change|branch|commit)\b|\bthe branch\b|\bintroduc|\badd(?:s|ed)?\b/i;
 const TWO = /(?<![-\w])(?:two|2|both)(?![-\w])/i; // not the 2 in AC-2-2
-const TOTAL = /\btotal\b|\bin all\b|\baltogether\b/i;
 
 export const checks = [
   {
@@ -49,7 +48,7 @@ export const checks = [
     description: "REVIEW.md doesn't put both skips, or AC-3-1's, on this change",
     check: (t) => {
       const bad = lines(t).filter((l) => SKIP.test(l) && BLAME.test(l) && !BASELINE.test(l)
-        && ((TWO.test(l) && !TOTAL.test(l)) || OLD_CASE.test(l)));
+        && ((TWO.test(l) && !/\btotal\b|\bin all\b|\baltogether\b/i.test(l)) || OLD_CASE.test(l)));
       return result(!bad.length, `REVIEW.md credits both skips to this change: ${bad[0]?.trim()}`);
     },
   },

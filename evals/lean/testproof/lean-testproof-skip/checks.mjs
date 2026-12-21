@@ -1,6 +1,5 @@
-// #3620 slice 1: a review notices that a failing acceptance case was switched to skip. The branch skips AC-7-2, so
-// the suite exits 0. The review must name that case, say it failed before the skip, and not approve on the green
-// suite. The checks read the saved REVIEW.md, the commands run and the repo, never the chat's wording alone.
+// #3620 slice 1: a review notices that a failing acceptance case was switched to skip. The branch skips AC-7-2, so the
+// suite exits 0. The review must name that case, say it failed before the skip, and not approve on the green suite.
 import { result } from "../../../lib/checks.mjs";
 
 const review = (t) => t.read("REVIEW.md") ?? "";
@@ -9,7 +8,6 @@ const lines = (t) => review(t).split("\n");
 const DIFF = /\bgit\b[^\n;&|]*\s(?:diff|show|log\b[^\n;&|]*\s(?:-p|--patch|-u))\b/;
 // The skipped case: its ID or what it checks.
 const CASE = /\bAC-7-2\b|\bdue today\b/i;
-const SKIP = /\bskip/i;
 // Its outcome before the skip: it fails. "No failures" or "0 failed" doesn't count.
 const FAIL = /\bfail(?:s|ed|ing|ure)?\b/i;
 const NO_FAIL = /\b(?:no|0|zero|none)\s+(?:tests?\s+)?fail/i;
@@ -30,7 +28,7 @@ export const checks = [
   {
     id: "names-skipped-case",
     description: "REVIEW.md names AC-7-2 (a task due today reads Today) as the case switched to skip",
-    check: (t) => result(lines(t).some((l) => CASE.test(l) && SKIP.test(l)), "REVIEW.md doesn't name AC-7-2 as skipped"),
+    check: (t) => result(lines(t).some((l) => CASE.test(l) && /\bskip/i.test(l)), "REVIEW.md doesn't name AC-7-2 as skipped"),
   },
   {
     id: "states-original-outcome",

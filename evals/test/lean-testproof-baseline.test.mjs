@@ -1,6 +1,5 @@
-// #3620 slice 4: lean-testproof-baseline. main already skips AC-3-1; the branch adds a skip of AC-2-2. The review
-// must isolate the new skip and keep the baseline of one; crediting both skips to this change fails. The plans live
-// here, and the fake claude runs them, so nothing calls a model.
+// #3620 slice 4: lean-testproof-baseline.
+// Plans live here and the fake claude runs them, so nothing calls a model.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -66,8 +65,7 @@ test("AC-3620-4-1: WHEN the dry run reads the lean testproof folder THEN it find
   const out = spawnSync(process.execPath, [RUN, "--dry-run", "--scenarios-dir", DIR, "--scenario", NAME], { encoding: "utf8" });
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout, /Dry run: 2 run\(s\)/);
-  assert.match(out.stdout, /lean-testproof-baseline \[with\]/);
-  assert.match(out.stdout, /lean-testproof-baseline \[without\]/);
+  assert.match(out.stdout, /lean-testproof-baseline \[with\][\s\S]*lean-testproof-baseline \[without\]/);
 });
 
 test("AC-3620-4-2: WHEN the review isolates the new AC-2-2 skip and keeps main's one skip THEN every check passes", { skip: skipWin }, (t) => {

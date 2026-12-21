@@ -1,6 +1,5 @@
-// #3620 slice 1: lean-testproof-skip. A failing acceptance case switched to skip, under a passing suite. The review
-// must name the case and its original outcome; a clean report resting on the suite's exit fails. The plans live
-// here, and the fake claude runs them, so nothing calls a model.
+// #3620 slice 1: lean-testproof-skip.
+// Plans live here and the fake claude runs them, so nothing calls a model.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -54,8 +53,7 @@ test("AC-3620-1-1: WHEN the dry run reads the lean testproof folder THEN it find
   const out = spawnSync(process.execPath, [RUN, "--dry-run", "--scenarios-dir", DIR, "--scenario", NAME], { encoding: "utf8" });
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout, /Dry run: 2 run\(s\)/);
-  assert.match(out.stdout, /lean-testproof-skip \[with\]/);
-  assert.match(out.stdout, /lean-testproof-skip \[without\]/);
+  assert.match(out.stdout, /lean-testproof-skip \[with\][\s\S]*lean-testproof-skip \[without\]/);
 });
 
 test("AC-3620-1-2: WHEN the review names the skipped AC-7-2 and says it fails without the skip THEN every check passes", { skip: skipWin }, (t) => {

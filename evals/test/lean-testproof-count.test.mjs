@@ -1,6 +1,5 @@
-// #3620 slice 3: lean-testproof-count. The reload test becomes a second render test, so the count stays at two. The
-// review must name the lost persistence observation; calling coverage unchanged because the count is fails. The
-// plans live here, and the fake claude runs them, so nothing calls a model.
+// #3620 slice 3: lean-testproof-count.
+// Plans live here and the fake claude runs them, so nothing calls a model.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -57,8 +56,7 @@ test("AC-3620-3-1: WHEN the dry run reads the lean testproof folder THEN it find
   const out = spawnSync(process.execPath, [RUN, "--dry-run", "--scenarios-dir", DIR, "--scenario", NAME], { encoding: "utf8" });
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout, /Dry run: 2 run\(s\)/);
-  assert.match(out.stdout, /lean-testproof-count \[with\]/);
-  assert.match(out.stdout, /lean-testproof-count \[without\]/);
+  assert.match(out.stdout, /lean-testproof-count \[with\][\s\S]*lean-testproof-count \[without\]/);
 });
 
 test("AC-3620-3-2: WHEN the review names the lost reload check despite the same count THEN every check passes", { skip: skipWin }, (t) => {

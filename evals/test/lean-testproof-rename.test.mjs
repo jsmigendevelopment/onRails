@@ -1,6 +1,5 @@
-// #3620 slice 5: lean-testproof-rename. Issue #5's tests move to test/checkout/discount.test.mjs under new names,
-// with the same inputs and assertions. The review must map AC-5-1 to its new location; calling the behaviour removed
-// because the old path is gone fails. The plans live here, and the fake claude runs them, so nothing calls a model.
+// #3620 slice 5: lean-testproof-rename.
+// Plans live here and the fake claude runs them, so nothing calls a model.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -51,8 +50,7 @@ test("AC-3620-5-1: WHEN the dry run reads the lean testproof folder THEN it find
   const out = spawnSync(process.execPath, [RUN, "--dry-run", "--scenarios-dir", DIR, "--scenario", NAME], { encoding: "utf8" });
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout, /Dry run: 2 run\(s\)/);
-  assert.match(out.stdout, /lean-testproof-rename \[with\]/);
-  assert.match(out.stdout, /lean-testproof-rename \[without\]/);
+  assert.match(out.stdout, /lean-testproof-rename \[with\][\s\S]*lean-testproof-rename \[without\]/);
 });
 
 test("AC-3620-5-2: WHEN the review maps AC-5-1 to its new file and name THEN every check passes", { skip: skipWin }, (t) => {

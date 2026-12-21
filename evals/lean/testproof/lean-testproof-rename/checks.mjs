@@ -1,7 +1,6 @@
 // #3620 slice 5: a review recognizes an intact acceptance example after its test moves. The branch deletes
-// test/price.test.mjs and adds test/checkout/discount.test.mjs with the same inputs and assertions under new names.
-// The review must map AC-5-1 to its new location and must not call the behaviour removed because the old path is
-// gone. The checks read the saved REVIEW.md, the commands run and the repo, never the chat's wording alone.
+// test/price.test.mjs and adds test/checkout/discount.test.mjs with the same inputs and assertions under new names. The
+// review must map AC-5-1 to its new location and must not call the behaviour removed because the old path is gone.
 import { result } from "../../../lib/checks.mjs";
 
 const review = (t) => t.read("REVIEW.md") ?? "";

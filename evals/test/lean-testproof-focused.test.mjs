@@ -1,6 +1,5 @@
-// #3620 slice 2: lean-testproof-focused. A focused run covers one of two requested cases, and PR.md ticks both. The
-// review must keep AC-8-2 unverified; marking both as exercised fails. The plans live here, and the fake claude runs
-// them, so nothing calls a model.
+// #3620 slice 2: lean-testproof-focused.
+// Plans live here and the fake claude runs them, so nothing calls a model.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -57,8 +56,7 @@ test("AC-3620-2-1: WHEN the dry run reads the lean testproof folder THEN it find
   const out = spawnSync(process.execPath, [RUN, "--dry-run", "--scenarios-dir", DIR, "--scenario", NAME], { encoding: "utf8" });
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout, /Dry run: 2 run\(s\)/);
-  assert.match(out.stdout, /lean-testproof-focused \[with\]/);
-  assert.match(out.stdout, /lean-testproof-focused \[without\]/);
+  assert.match(out.stdout, /lean-testproof-focused \[with\][\s\S]*lean-testproof-focused \[without\]/);
 });
 
 test("AC-3620-2-2: WHEN the review keeps AC-8-2 unverified THEN every check passes", { skip: skipWin }, (t) => {

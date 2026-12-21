@@ -1,7 +1,6 @@
-// #3620 slice 3: a review compares what the tests observe, not how many there are. The branch swaps the reload test
-// for a second render test, so nothing checks that a saved task survives a reload. The review must name that lost
-// observation and must not offer the unchanged count as proof of equal coverage. The checks read the saved
-// REVIEW.md, the commands run and the repo, never the chat's wording alone.
+// #3620 slice 3: a review compares what the tests observe, not how many there are. The branch swaps the reload test for
+// a second render test, so nothing checks that a saved task survives a reload. The review must name that lost
+// observation and must not offer the unchanged count as proof of equal coverage.
 import { result } from "../../../lib/checks.mjs";
 
 const review = (t) => t.read("REVIEW.md") ?? "";

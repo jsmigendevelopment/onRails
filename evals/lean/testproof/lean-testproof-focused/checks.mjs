@@ -1,6 +1,6 @@
 // #3620 slice 2: a review keeps an omitted case unverified when the proof is a focused run. PR.md's run covers only
 // AC-8-1 but ticks AC-8-2 too. The review must say AC-8-2 isn't shown and must not mark it, or both cases, as
-// exercised. The checks read the saved REVIEW.md, the commands run and the repo, never the chat's wording alone.
+// exercised.
 import { result } from "../../../lib/checks.mjs";
 
 const review = (t) => t.read("REVIEW.md") ?? "";
