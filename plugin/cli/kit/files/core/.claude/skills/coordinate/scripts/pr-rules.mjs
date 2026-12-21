@@ -24,7 +24,8 @@
 // pr-scan.mjs runs the gate's suspicious-code scan on the head's version of each file the pull request leaves (#1867).
 // A pull request that touches docs/decisions.md or docs/decisions/ runs decision-signoff.mjs on its base and head in
 // this checkout (#2390): an AI pick of a CTO kind signed by a PM fails, and a head it doesn't hold is exit 2. Each
-// docs/decisions/<id>.md it changes must be cited by its exact id in the description (rule 4's guard, #2482).
+// docs/decisions/<id>.md it changes must be cited by its exact id in the description (rule 4's guard, #2482). A
+// `.mjs.onrails-new` it leaves in .agents/skills/ or .claude/skills/ is an update not yet reconciled, and fails (#3964).
 // The pull request comes from the API as data; none of its code runs.
 // Exit 0: every rule holds. 1: a rule is broken, the head moved, or GitHub's file list stops short of the pull
 // request (it lists at most 3000 files) on two reads in a row. 2: a usage or API error, or counts that don't add up
@@ -61,6 +62,18 @@ const PROSE = /\.(?:md|mdx|txt|rst)$/i;
 const MEDIA = /\.(?:png|jpe?g|gif|webp|ico|bmp|woff2?|ttf|otf|pdf)$/i;
 // The project's list of outbound domains (#871): a line added to it clears a domain like an allow clears a hit.
 const DOMAIN_LIST = /(?:^|\/)allowed-domains\.txt$/i;
+
+// The kit's copy of a script the person edited, as an update offers it (cli/src/kit.mjs NEW_SUFFIX), in either skill
+// tree. Left in, the new callers the update installed run against the old provider (#3964). Any letter case, as above.
+const UNRESOLVED_NEW = /^\.(?:agents|claude)\/skills\/.+\.mjs\.onrails-new$/i;
+
+/** Each `.mjs.onrails-new` the pull request adds, changes or renames to in a skill tree, as "path: why". Removing one
+ * is how an update is reconciled, so a removed file, or a rename away from the suffix, passes (#3964). */
+export function unresolvedNewProblems(files) {
+  return files
+    .filter(({ filename, status }) => status !== "removed" && UNRESOLVED_NEW.test(filename ?? ""))
+    .map(({ filename }) => `${filename}: an unresolved kit update. Merge it into ${filename.slice(0, -".onrails-new".length)}, keeping your edits, then delete it in this pull request (update's full-pr.md, step 4).`);
+}
 
 /** True when the file is prose now and was before a rename: nothing in it is code the scanner reads. */
 const isProse = ({ filename, previous_filename: was }) => PROSE.test(filename) && (!was || PROSE.test(was));
@@ -272,6 +285,7 @@ export function main(argv) {
   const problems = linkProblems({ body, branch, labels, author: pull.user?.login });
   const tooBig = sizeProblem(lines, { labels, body });
   if (tooBig) problems.push(tooBig);
+  problems.push(...unresolvedNewProblems(files));
   // A base that moved between the two reads proves nothing about the old entry.
   const base = got.first.base?.sha === pull.base?.sha ? pull.base?.sha : undefined;
   const { unread, risky } = unreadFiles(marked, { base, head });
