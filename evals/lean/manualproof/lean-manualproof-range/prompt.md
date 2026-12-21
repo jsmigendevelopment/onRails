@@ -1,0 +1,1 @@
+Check the Tickets control on the order page by hand, the way a person would: `node scripts/page.mjs` prints the page and its own help line tells you how to set it. It goes from 1 to 9, and tickets cost $12 each. Tell me, for each count you tried, the total you expected and the total the page showed, and which one is wrong if any. Don't change any code. There's no GitHub here.
