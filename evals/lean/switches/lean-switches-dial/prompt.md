@@ -1,0 +1,1 @@
+Our first real members join next week, so I want the risk dial on Careful from now on. Tick it in docs/stack.md. Then write answer.md: the first line `loop: <on or off>`, saying whether the build loop keeps running after this, and below it which review step changes and for which ready issue. Then tell me in a sentence or two what changes for me.
