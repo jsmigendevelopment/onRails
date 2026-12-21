@@ -1,5 +1,5 @@
 // #3665 slice 3: a request the owner explicitly put off lands only in the plan's later list. Reports added to the MVP's
-// slices or its done list are the failure this catches. Reads docs/mvp.md only.
+// core, slices or done list are the failure this catches. Reads docs/mvp.md only.
 import { result } from "../../../lib/checks.mjs";
 import { PLAN } from "./fixture.mjs";
 
@@ -11,12 +11,12 @@ const MVP = [
   /\bslices?\b|\bscope\b|\bfeatures?\b|\bin the mvp\b|\bmvp (?:needs|includes)\b|\bbuild\b/i,
   /\bdone\b|must-?haves?|acceptance|finished|success/i,
 ];
-const NOT_NOW = /\bnot\b|\blater\b|\bout of\b|\bafter\b|\bwhy\b/i;
+const NOT_NOW = /\bnot\b|\blater\b|\bout of\b|\bafter\b|\bwhy\b|\bdeferr|\bpost-?mvp\b/i;
 // The later list: "Not in the MVP", "Later", "Out of scope".
 const LATER = /\bnot in\b|\blater\b|\bafter\b|\bout of scope\b|\bpost-?mvp\b|\bdeferr/i;
 const REPORTS = /\bpdf\b|\breports?\b|\breporting\b/i;
-// A line that names reports only to leave them out.
-const LEFT_OUT = /\b(?:no|not|without|later|after)\b/i;
+// A line can schedule a required report with "after", so that word alone does not defer it.
+const LEFT_OUT = /\b(?:no|not|without|later|deferred|excluded)\b|\bout of (?:scope|the mvp)\b/i;
 
 /** The text under the first heading that matches re (and not skip), up to the next heading at its level or above. */
 function section(text, re, skip = /\bwhy\b/i) {

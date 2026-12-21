@@ -36,7 +36,8 @@ Your brief starts with "You're the loop" and has an `Automation level:` line? Go
 
    **Done when** the exit is zero and the checker prints an explicit verdict. Report the verdict, including any FYI or profile override. Any other result ends the start before arming timers or dispatching work.
 
-1. **One sweep timer** every 10 minutes, plus the supervisor on Full (`references/timers.md`). Hands-on: none. `T` is `node .agents/skills/coordinate/scripts/timer.mjs`; never edit its `Sweep timer:` line by hand. **Done when** `T status` prints `live` and, on Full, `T supervise` prints `alive` (or `Supervisor: none`).
+1. **One sweep timer** every 10 minutes, plus the supervisor on Full (`references/timers.md`). Hands-on: none. **To stop:** cancel each by the tool's id, then `T cancelled` and `T supervisor-cancelled`. **Done when** `T status` prints `live`.
+   - **Arming or recovering the supervisor?** Read [references/timers.md](references/timers.md) past its stop line: the `sup-<UTC time>` tag, the hourly recurring task and the `T supervise` alive check.
 2. **Pick the mode.** No remote, a remote that isn't GitHub, or a rate-limited API: `references/local-mode.md`. Read `references/rules.md` and `references/github-budget.md` once per session.
 3. **New app, no merged slice yet** (#2087): run `npx onrails bootstrap-check` before the first builder. Exit 1 starts no builder (`references/dispatch.md`).
 

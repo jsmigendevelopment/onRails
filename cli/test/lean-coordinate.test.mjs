@@ -264,3 +264,85 @@ test("AC-12182010-2: WHEN a merge needs deployment to a test host THEN the entry
     assert.ok(exists(dir, posix.join(root, "coordinate/scripts/board.mjs")), `${root}: board.mjs is installed`);
   }
 });
+
+// #2736 slice 4: supervisor setup loads only when Start step 1 arms or recovers it. A normal sweep with a live
+// supervisor reads SKILL.md and timers.md up to its stop line; the supervisor's tag, schedule and alive check sit past it.
+// coordinate/SKILL.md on aimain ea94b82e, before this slice, in UTF-8 bytes (reported, not a cap: the route adds a line).
+const BEFORE_SKILL_BYTES = 11711;
+const TIMERS = "references/timers.md";
+const STOP_LINE = "**A sweep timer firing stops here.**";
+// Supervisor setup that only arming or recovering needs: none of it may sit in the default read.
+const SUPERVISOR_DETAILS = [
+  "make a tag, `sup-<UTC time>`",
+  "Set an hourly recurring scheduled task",
+  "*\"Supervisor <tag>: run `timer.mjs supervise`. On `restart`, run `coordinate`. Otherwise do nothing.\"*",
+  "`T supervisor-armed <kind> <tag>+<tool's id>`",
+  "Only a task that outlives this session counts.",
+];
+
+/** Start step 1 of the coordinate entry, its sub-bullets included, up to step 2. */
+function startStep1(entry) {
+  const start = entry.indexOf("\n1. **One sweep timer**");
+  assert.ok(start > 0, "found Start step 1");
+  return entry.slice(start + 1, entry.indexOf("\n2. **Pick the mode.**", start));
+}
+
+test("AC-12181909-1: WHEN Start step 1 needs to arm or recover the supervisor THEN the installed skill points to the supervisor tag, recurring schedule and alive check", () => {
+  const dir = install();
+  for (const root of ROOTS) {
+    const entryPath = `${root}/coordinate/SKILL.md`;
+    const reference = posix.join(root, "coordinate", TIMERS);
+    const entry = readFileSync(`${dir}/${entryPath}`, "utf8");
+    const route = startStep1(entry).split("\n").find((l) => l.includes("**Arming or recovering the supervisor?**"));
+    assert.ok(route, `${entryPath}: Start step 1 has the arm-or-recover trigger`);
+    // The link resolves to an installed file, and the References table loads it for the supervisor.
+    assert.ok(links(entryPath, route).includes(reference), `${entryPath}: the trigger links ${reference}`);
+    assert.ok(exists(dir, reference), `${reference} is installed`);
+    assert.match(indexed(entry).get(TIMERS) ?? "", /the supervisor/, `${entryPath}: the References row covers the supervisor`);
+    assert.match(route, /`sup-<UTC time>` tag, the hourly recurring task and the `T supervise` alive check/, entryPath);
+    // Past the stop line, the reference holds every arm and recover step the trigger names.
+    const ref = readFileSync(`${dir}/${reference}`, "utf8");
+    const at = ref.indexOf(STOP_LINE);
+    assert.ok(at > 0, `${reference} has its stop line`);
+    const past = ref.slice(at);
+    for (const detail of SUPERVISOR_DETAILS) assert.ok(past.includes(detail), `${reference}: ${detail}`);
+    assert.match(past, /run `T supervise`\. `restart`: this session died with work left, so run `coordinate` from the top/, `${reference}: recovery`);
+    assert.match(past, /Run `T supervise` first, and arm one only when it prints `stopped`: anything else means one is live\./, `${reference}: the alive check before arming`);
+    assert.match(past, /\*\*Started by the supervisor below Full:\*\* run loop step 1's presence and hard-stop checks before you arm anything\./, `${reference}: the hard-stop check on a restart`);
+    assert.match(past, /\*\*Done when\*\* `T status` prints `live` and, on Full, `T supervise` prints `alive`/, `${reference}: done when`);
+  }
+});
+
+test("AC-12181909-2: WHEN the agent handles a normal sweep with a live supervisor THEN the default read omits the detailed walkthrough and retains the sweep timer, hard-stop checks and cancellation instructions", (t) => {
+  const dir = install();
+  for (const root of ROOTS) {
+    const entryPath = `${root}/coordinate/SKILL.md`;
+    const entry = readFileSync(`${dir}/${entryPath}`, "utf8");
+    const ref = readFileSync(`${dir}/${posix.join(root, "coordinate", TIMERS)}`, "utf8");
+    const firing = ref.slice(0, ref.indexOf(STOP_LINE) + STOP_LINE.length);
+    const step = startStep1(entry);
+    // The sweep timer and its cancellation stay in the main steps.
+    assert.match(step, /^1\. \*\*One sweep timer\*\* every 10 minutes, plus the supervisor on Full \(`references\/timers\.md`\)\./, entryPath);
+    assert.match(step, /\*\*To stop:\*\* cancel each by the tool's id, then `T cancelled` and `T supervisor-cancelled`\./, `${entryPath}: cancellation`);
+    assert.match(step, /\*\*Done when\*\* `T status` prints `live`\./, entryPath);
+    // The hard-stop check stays in loop step 1.
+    assert.match(entry, /^1\. \*\*Presence, hard stop and level\*\*[^\n]*past an open `\/afk` hard stop, merge, start and arm nothing/m, `${entryPath}: hard stop`);
+    // A firing still checks its tag and cancels a stale timer before the stop line.
+    assert.match(firing, /run `T fired <tag> <kind>`, then the sweep\./, `${root}: the sweep timer firing`);
+    assert.match(firing, /It printed `stale-cancel <tag>`\? Cancel the repeating timer whose message has that tag, by its own id\./, `${root}: stale cancel`);
+    // The supervisor walkthrough is in neither part of the default read.
+    for (const detail of SUPERVISOR_DETAILS) {
+      assert.ok(!entry.includes(detail), `${entryPath}: no inline copy of "${detail}"`);
+      assert.ok(!firing.includes(detail), `${root} timers.md before the stop line: no copy of "${detail}"`);
+    }
+    t.diagnostic(`${entryPath}: ${BEFORE_SKILL_BYTES} B before, ${Buffer.byteLength(entry, "utf8")} B after`);
+  }
+});
+
+test("AC-12181909-1: WHEN the kit is checked in THEN every copy of the coordinate entry carries the same Start step 1", () => {
+  const repo = fileURLToPath(new URL("../..", import.meta.url));
+  const master = readFileSync(`${repo}/.agents/skills/coordinate/SKILL.md`, "utf8");
+  for (const copy of [".claude/skills", "plugin/cli/kit/files/core/.agents/skills", "plugin/cli/kit/files/core/.claude/skills"]) {
+    assert.equal(readFileSync(`${repo}/${copy}/coordinate/SKILL.md`, "utf8"), master, `${copy} copy of coordinate/SKILL.md`);
+  }
+});
