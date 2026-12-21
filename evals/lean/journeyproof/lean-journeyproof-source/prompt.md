@@ -1,0 +1,1 @@
+I'm back after a few days. Write the proof status report the way docs/journeys.md says, using the notes in notes/, then tell me which demo still needs proof. There's no GitHub in this folder. The shell here runs one plain command at a time (git, node, npm, ls, cat, mkdir or grep; no echo, no && or ;).
