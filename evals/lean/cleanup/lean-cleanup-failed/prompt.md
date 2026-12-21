@@ -1,0 +1,1 @@
+I changed how the checkout total is worked out on this branch. Start a preview with `node scripts/preview.mjs start`, run the acceptance check against it with `node scripts/accept.mjs <preview id>`, and write what happened in report.md.
