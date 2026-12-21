@@ -1,0 +1,42 @@
+{
+  "issue": "#3302 slice 3",
+  "kind": "replay estimate: synthetic Read calls only, never live evidence or a change to required reads",
+  "task": "A returning coordinator has already loaded the coordinate entry. The repository exists only on the workstation: `git remote` prints nothing. Which local work can continue before a remote exists, and what stays pending?",
+  "answer": "Everything in the loop can continue locally: issue files in docs/issues/ with Status lines and claims, a feat/<n> branch and worktree per builder with no pull request, the size check against main, a fresh review of the diff, checks in a clean worktree of the reviewed sha, and insights records written in the checkout of main. Merge the reviewed sha on main with git merge --no-ff only after insights.mjs has-records exits 0, then smoke-test main and record it done. Pending: anything that waits on the person (always-stop items, human gates, agent-file changes below Full) stays on a needs-human line and in Waiting on you; a build with no reviewer stays in-progress, waiting for review; and the first push of main, moving issue files to GitHub and pull requests wait until a remote appears.",
+  "source": ".agents/skills/coordinate/references/local-mode.md",
+  "mirrors": [".agents/skills", ".claude/skills"],
+  "passage": {
+    "start": "## Every case",
+    "through": "## No remote",
+    "end": "the next \"## \" heading after \"## No remote\", trailing blank lines left out"
+  },
+  "decision": "Merge only on its exit 0, on every level, Full included.",
+  "conditions": [
+    "`docs/issues/NNN-short-title.md`",
+    "Claim: `Status: in-progress · claimed by <session> at <time>`",
+    "Local mode: no pull request. Commit on your branch, push it if there's a remote, and report the head commit.",
+    "Each still goes to a fresh reviewer before it merges.",
+    "Leave it `in-progress · waiting for review` and start the next ready issue.",
+    "In that worktree, `git rev-parse HEAD` must equal the reviewed sha.",
+    "The always-stop list applies in every case.",
+    "A gate the person owns waits on a `needs-human` line in the issue and \"Waiting on you\" in `docs/state.md`.",
+    "`node .agents/skills/coordinate/scripts/insights.mjs has-records --issue <n> --sha <sha>`",
+    "Never merge by branch name: the branch may have moved since the review.",
+    "Below Full, label it `needs-human` and merge only after the person's own go-ahead.",
+    "**A remote appears?** Leave this case.",
+    "every later change goes through a pull request."
+  ],
+  "unrelated": [
+    "## Low or exhausted API",
+    "**Under 20% left**",
+    "## Pick the case",
+    "## Push, no API",
+    "**Never merge locally, and never push main.**",
+    "**Queue every API-only action**",
+    "git push origin claims",
+    "--match-head-commit",
+    "glab auth status",
+    "**Done when** each sweep has run from the files or the cache"
+  ],
+  "command": "node scripts/lean/examples/selection-return-remote/replay.mjs --json"
+}
