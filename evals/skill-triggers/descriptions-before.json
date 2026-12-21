@@ -1,0 +1,30 @@
+{
+  "commit": "aa50a4484",
+  "note": "Each current skill's description at aa50a4484 (2026-12-13), the oldest revision in the local history, before the #2379 cuts.",
+  "skills": {
+    "afk": "Use when the person steps away and the loop should keep going (\"afk\", \"taking a break\", \"signing off\", \"good night\", \"keep building while I sleep\").",
+    "ask": "Use when an agent needs the person (\"ping me\", a blocker), hands work on (\"hand this to the other thread\"), or a message touches a running job (\"we won't start it yet\", \"stop it\").",
+    "automation": "Use when the person changes how much agents do alone (\"/automation\", \"go full auto\", \"hands-on mode\", \"stop merging without me\", \"turn off the overnight loop\").",
+    "back": "Use when the person starts or returns to work (\"I'm back\", \"good morning\", \"new session\", \"pick up where we left off\", \"what happened overnight\").",
+    "build": "Use when implementing one issue (\"implement issue 12\", \"build this issue\", \"work on issue 7\", or a brief that says use the build skill).",
+    "coordinate": "Use when the person says to start the build loop (\"start the loop\", \"build the ready issues\", \"run the coordinator\", \"keep building\").",
+    "dependencies": "Use when adding, upgrading or replacing a package (\"add a library for this\", \"which package should we use\", \"is this licence ok\", \"upgrade dependencies\").",
+    "diagnose": "Use when something is broken, failing or slow and the cause isn't known (\"debug this\", \"it's broken\", \"this test keeps failing\", \"it's slow\", \"it got slower\").",
+    "idea": "Use when the person has an idea for a new app, product or tool (\"I have an idea for an app\", \"new project\", \"let's build X\", \"start a new app\").",
+    "issues": "Use to turn a plan, feedback or a bug into issues (\"write the issues\", \"turn this into tickets\", \"here's my feedback\", \"file a bug\"). Written by `routing`'s CTO role.",
+    "join": "Use when the person is new to a repo with no docs/state.md yet (\"help me get set up in this repo\", \"I just joined this project\", \"onboard me\").",
+    "new": "Use when the person wants something new or different (\"/new\", \"I want to change X\", \"add a way to Y\", \"something's off with Z\") - a fix, a change or a feature.",
+    "pr-review": "Use to review a pull request or branch as an independent reviewer (\"review this PR\", \"is this ready to merge\", or a brief that says use pr-review).",
+    "pr-security": "Use to check a risky-lane pull request for security problems (\"security review\", \"is this safe to merge\", or a brief that says use pr-security).",
+    "qa": "Use to check a change in a real browser (\"test this in the browser\", \"check the preview\", \"smoke test the test environment\", or a brief that says use qa).",
+    "research": "Use when a crucial decision is uncertain and costly to undo (\"we need to research this\", \"deep research\", \"dig into X\", \"is this even possible\").",
+    "retro": "Use for a look back at a thread, run, time window or project (\"retro\", \"what went wrong tonight\"), or when /back or /afk calls it.",
+    "routing": "Use when choosing the model, effort or account for a job (\"which model should do this\", \"what effort\", \"route this issue\", \"which account runs this\"); accounts are a fixed split by job or project.",
+    "secrets": "Use when an app needs API keys, env vars or accounts wired up (\"set up the env vars\", \"add my keys\", \"wire up Clerk\", or slice 0 of a new app).",
+    "stack-monorepo-expo": "Use when slice 0 sets up one repo with a web app and an Expo mobile app, or when building in one - a shared contract, a mobile screen, EAS builds.",
+    "stack-tanstack-start": "Use when slice 0 sets up a TanStack Start app from the stack pack, or when building in one - generators, lint, Drizzle, D1, recipes, Clerk, deploys, Cloudflare Access.",
+    "test-by-hand-as-the-user": "Use when an agent tests a change by hand like a person (\"test it by hand\", \"click through it like a user\", \"check it in my browser\", \"is the number right\").",
+    "update": "Use when the person wants onRails brought to its latest version (\"/update\", \"update onRails\", \"update the plugin\", \"is onRails up to date\") - runs npx onrails@latest update --all.",
+    "writing-for-agents": "Use when writing or editing what an agent reads (\"write a skill\", \"update AGENTS.md\", \"this skill doesn't fire\"). Text a person reads goes to writing-for-people."
+  }
+}
