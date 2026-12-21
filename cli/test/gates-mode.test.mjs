@@ -132,3 +132,16 @@ test("#2261 timing: a hostile profile is read in linear time", () => {
   assert.equal(readMode(`${"mode = mode = \"".repeat(200000)}\n[gates]\nmode = "audit"\n`).mode, "audit");
   assert.ok(performance.now() - started < 3000, `took ${Math.round(performance.now() - started)} ms`);
 });
+
+test("AC-3619-4: WHEN the mode a profile reads as is audit THEN forge evidence decisions read no check result; gate and doubt still do", async () => {
+  const { forgeDecision } = await import("../../.agents/skills/coordinate/scripts/forge-evidence.mjs");
+  const head = "c".repeat(40), base = "b".repeat(40);
+  const input = { version: 1, repository: "acme/app", change: 40, head, base, mergeable: true,
+    reviews: [{ reviewer: "acme", verdict: "approve", revision: head }],
+    evidence: [{ command: "npm run build", result: "fail", revision: head, base }] };
+  const decide = (toml) => forgeDecision(input, { trusted: (l) => l === "acme", mode: readMode(toml).mode });
+  assert.equal(decide("").merge, true, "no [gates] table is audit, the default");
+  assert.equal(decide('[gates]\nmode = "audit"\n').merge, true);
+  assert.equal(decide('[gates]\nmode = "gate"\n').merge, false);
+  assert.equal(decide('[gates]\nmode = "off"\n').merge, false, "a doubt is gate");
+});
