@@ -1,0 +1,29 @@
+{
+  "about": "Portable SPDX cases for spdx.ts (#3619 slice 4). Two policies over one corpus: each case gives the verdict under policy a and policy b; null means refused (unsupported syntax or an unknown term).",
+  "policies": {
+    "a": { "allowed": ["MIT", "ISC"], "denied": ["GPL-3.0-only", "Apache-2.0"] },
+    "b": { "allowed": ["Apache-2.0", "GPL-3.0-only"], "denied": ["MIT", "ISC"] }
+  },
+  "cases": [
+    { "id": "and-both", "expression": "MIT AND ISC", "a": true, "b": false },
+    { "id": "or-either", "expression": "MIT OR GPL-3.0-only", "a": true, "b": true },
+    { "id": "group-and-outside", "expression": "GPL-3.0-only AND (MIT OR ISC)", "a": false, "b": false },
+    { "id": "group-and-inside", "expression": "(GPL-3.0-only AND MIT) OR ISC", "a": true, "b": false },
+    { "id": "precedence-right", "expression": "MIT OR GPL-3.0-only AND ISC", "a": true, "b": false },
+    { "id": "precedence-left", "expression": "GPL-3.0-only AND MIT OR GPL-3.0-only", "a": false, "b": true },
+    { "id": "group-or-then-and", "expression": "(MIT OR GPL-3.0-only) AND ISC", "a": true, "b": false },
+    { "id": "group-or-denied", "expression": "MIT AND (Apache-2.0 OR GPL-3.0-only)", "a": false, "b": false },
+    { "id": "group-or-allowed", "expression": "Apache-2.0 OR (GPL-3.0-only AND ISC)", "a": false, "b": true },
+    { "id": "nested-group", "expression": "((MIT))", "a": true, "b": false },
+    { "id": "lowercase-operator", "expression": "MIT or ISC", "a": true, "b": false },
+    { "id": "unknown-beside-allowed", "expression": "MIT OR BSD-3-Clause", "a": null, "b": null },
+    { "id": "malformed-plus", "expression": "MIT OR (MIT+)", "a": null, "b": null },
+    { "id": "malformed-token", "expression": "MIT OR @@@", "a": null, "b": null },
+    { "id": "dangling-and", "expression": "MIT AND", "a": null, "b": null },
+    { "id": "unclosed-group", "expression": "(MIT OR ISC", "a": null, "b": null },
+    { "id": "missing-operator", "expression": "MIT ISC", "a": null, "b": null },
+    { "id": "with-exception", "expression": "MIT WITH Classpath-exception-2.0", "a": null, "b": null },
+    { "id": "empty-group", "expression": "Apache-2.0 OR ()", "a": null, "b": null },
+    { "id": "empty", "expression": "", "a": null, "b": null }
+  ]
+}

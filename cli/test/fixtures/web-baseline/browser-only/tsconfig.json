@@ -1,0 +1,6 @@
+{
+  // A browser-only app (#3619 slice 4): no Worker, no server code. The same solution layout as the pack.
+  "files": [],
+  "references": [{ "path": "./tsconfig.app.json" }, { "path": "./tsconfig.node.json" }],
+  "compilerOptions": { "paths": { "@/*": ["./src/*"] } }
+}

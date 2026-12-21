@@ -1,6 +1,6 @@
 # Recipe: TanStack Virtual
 
-Load with an issue whose `Recipes:` line says `virtual`: a list or grid long enough that rendering every row is slow (hundreds of rows or more, or a list that grows without bound).
+Load with an issue whose `Recipes:` line says `virtual`: a list or grid long enough that rendering every row is slow (hundreds of rows or more, or growing without bound).
 
 ## The official prompt
 
@@ -16,17 +16,13 @@ Source: tanstack.com/virtual, "Copy Virtual prompt" (`TanStack/tanstack.com` `sr
 
 Read in `TanStack/virtual` at `ec46ffc` (2026-11-22). Present: `useVirtualizer` (element scrolling, `getScrollElement`) and `useWindowVirtualizer`, `count`, `estimateSize`, `overscan`, `measureElement` (dynamic sizes, `data-index` on each row), `getItemKey`, `anchorTo` and `followOnAppend` (prepends and streamed appends), `takeSnapshot()` with `initialMeasurementsCache` and `initialOffset`, `scrollToIndex`, `lanes`, `gap`. Every name in the prompt exists.
 
-## The kit's rules on top
-
-- **Only when needed:** a few dozen rows stay a plain list. Page with Query's `useInfiniteQuery`, fetching the next page near the end.
-- **Product-owned markup:** keep the semantic list or table; the virtualizer only positions rows. Key rows from the data (`getItemKey`), not indexes.
-- **Restore position** after navigation: save `takeSnapshot()` and the offset (session storage or router state) and pass them back. The router's `scrollRestoration` handles window scrolling on ordinary pages.
-- **Accessibility:** unrendered rows are not in the accessibility tree, so give the list a count ("120 notes"), keep focus on a rendered row while scrolling, and never trap focus. Respect reduced motion for smooth scrolling.
-- **States:** a row-shaped skeleton, `EmptyState`, `ErrorState`, and a row-shaped loader at the end while the next page loads.
-
 ## Done when
 
-- [ ] Only visible rows plus overscan are in the DOM (an e2e test counts rendered rows on a long list).
-- [ ] Rows with variable height don't jump (`measureElement`).
-- [ ] Going to a row's page and back restores the scroll position (an e2e test).
-- [ ] Keyboard navigation reaches every row; axe is clean.
+Each check, then its rule.
+
+- [ ] Only visible rows plus overscan are in the DOM (an e2e test counts rendered rows on a long list). **Only when needed:** a few dozen rows stay a plain list. Page with Query's `useInfiniteQuery`, fetching the next page near the end.
+- [ ] Rows with variable height don't jump (`measureElement`). **Keys and markup:** key rows from the data (`getItemKey`), not indexes. Keep the semantic list or table; the virtualizer only positions rows.
+- [ ] Going to a row's page and back restores the scroll position (an e2e test). **Restore:** save `takeSnapshot()` and the offset (session storage or router state) and pass them back. The router's `scrollRestoration` handles window scrolling on ordinary pages.
+- [ ] Keyboard navigation reaches every row; axe is clean. **Accessible:** unrendered rows aren't in the accessibility tree, so give the list a count ("120 notes"), keep focus on a rendered row while scrolling, and never trap focus. Respect reduced motion for smooth scrolling.
+
+**States** (no check): a row-shaped skeleton, `EmptyState`, `ErrorState`, and a row-shaped loader at the end while the next page loads.
