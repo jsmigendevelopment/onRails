@@ -14,7 +14,7 @@ Source: tanstack.com/table, "Copy Table prompt" (`TanStack/tanstack.com` `src/co
 
 ## API check
 
-Read in `TanStack/table` at `1cfb2e5` (2026-11-18). Present: `tableFeatures({ ... })`, `useTable(options, selector?)`, feature plugins such as `rowSortingFeature` and `rowPaginationFeature`, row-model slots `createSortedRowModel()`, `createFilteredRowModel()`, `createPaginatedRowModel()`, `createGroupedRowModel()`, `createExpandedRowModel()`, `createFacetedRowModel()`, function registries such as `sortFns` and `filterFns`, `table.Subscribe` (with `selector`, or `source={table.atoms.<slice>}`), `table.atoms`, `table.store`, the `atoms` and `state` options for external atoms or state, `table.FlexRender`, and `manualSorting` / `manualPagination` for server-side work. Every name in the prompt exists. `useLegacyTable` is the v8-compatible bridge; don't start new code on it.
+Read in `TanStack/table` at `1cfb2e5` (2026-11-18); every name in the prompt exists. Setup: `tableFeatures({ ... })`, `useTable(options, selector?)`, `table.FlexRender`. Feature plugins: `rowSortingFeature`, `rowPaginationFeature` and the like. Row-model slots: `createSortedRowModel()`, `createFilteredRowModel()`, `createPaginatedRowModel()`, `createGroupedRowModel()`, `createExpandedRowModel()`, `createFacetedRowModel()`. Registries: `sortFns`, `filterFns`. State: `table.Subscribe` (`selector`, or `source={table.atoms.<slice>}`), `table.atoms`, `table.store`, the `atoms` and `state` options for external state. Server-side: `manualSorting`, `manualPagination`. `useLegacyTable` is the v8 bridge; not for new code.
 
 ## The kit's rules on top
 
@@ -27,8 +27,8 @@ Read in `TanStack/table` at `1cfb2e5` (2026-11-18). Present: `tableFeatures({ ..
 
 ## Done when
 
-- [ ] The features object holds only what the grid uses, and the bundle cost is in the pull request (`pnpm check:budgets`).
-- [ ] Sorting, filtering and paging survive a refresh when they are in the URL (an e2e test).
-- [ ] Headers expose `aria-sort`; the grid is keyboard-usable and axe clean in both themes.
-- [ ] Loading, empty, no-match and error states are designed and tested.
+- [ ] The features object holds only what the grid uses; bundle cost in the pull request (`pnpm check:budgets`).
+- [ ] URL sorting, filtering and paging survive a refresh (an e2e test).
+- [ ] Headers expose `aria-sort`; keyboard-usable, axe clean in both themes.
+- [ ] Loading, empty, no-match and error states designed and tested.
 - [ ] Reactive reads use selectors or `table.Subscribe`, not whole-state reads in the parent.
