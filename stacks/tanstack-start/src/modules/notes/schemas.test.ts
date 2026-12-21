@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { ERROR_STATUS } from '@/lib/app-error'
 
@@ -15,6 +15,33 @@ describe('notes schemas match the /api/v1 contract', () => {
     )
     expect(createNoteInput.safeParse({ title: 'x'.repeat(201) }).success).toBe(false)
     expect(createNoteInput.safeParse({ title: 'x'.repeat(200) }).success).toBe(true)
+  })
+
+  // Literal 200 and 201 on purpose: these pin the published contract, whatever the policy file says.
+  it('keeps the shipped title boundary at 200 for create and rename, trimming first', () => {
+    const at = 'x'.repeat(200)
+    expect(createNoteInput.parse({ title: `  ${at}  ` })).toEqual({ title: at })
+    expect(renameNoteBody.parse({ title: `  ${at}  ` })).toEqual({ title: at })
+    for (const schema of [createNoteInput, renameNoteBody]) {
+      expect(schema.safeParse({ title: 'x'.repeat(201) }).error?.issues[0]?.message).toBe(
+        'Keep the title under 200 characters.',
+      )
+      expect(schema.safeParse({ title: '' }).error?.issues[0]?.message).toBe('Give the note a title.')
+    }
+  })
+
+  it('keeps the cursor at its own 200 bound when the title limit changes', async () => {
+    vi.resetModules()
+    vi.doMock('./policy', () => ({ NOTE_TITLE_MAX_LENGTH: 37 }))
+    try {
+      const changed = await import('./schemas')
+      expect(changed.createNoteInput.safeParse({ title: 'x'.repeat(38) }).success).toBe(false)
+      expect(changed.listNotesInput.safeParse({ cursor: 'c'.repeat(200) }).success).toBe(true)
+      expect(changed.listNotesInput.safeParse({ cursor: 'c'.repeat(201) }).success).toBe(false)
+    } finally {
+      vi.doUnmock('./policy')
+      vi.resetModules()
+    }
   })
 
   it('rejects unknown fields instead of dropping them', () => {
