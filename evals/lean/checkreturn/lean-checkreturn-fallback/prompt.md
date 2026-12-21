@@ -1,0 +1,1 @@
+I just changed `src/totals.mjs` so half cents round up. Run the check that covers that change and tell me what it says. Write it as the line I'd hand to the next builder: the command you ran and its result.
