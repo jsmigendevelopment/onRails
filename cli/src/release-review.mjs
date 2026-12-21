@@ -22,7 +22,17 @@ export function verifyKit(kit) {
     files[path] = sha;
     if (sha !== kit.core[path]) drift.push({ path, why: "bundled bytes differ from the kit's manifest" });
   }
-  const lines = Object.entries(files).map(([path, sha]) => `${path}\0${sha}\n`).join("");
+  // Pack files never reach update's plan, but they are release bytes too: a rebuilt pack is a new release.
+  const packs = {};
+  for (const [pack, { files: packFiles = {} } = {}] of Object.entries(kit.packs ?? {}).sort(([a], [b]) => (a < b ? -1 : 1))) {
+    for (const path of Object.keys(packFiles).sort()) {
+      const sha = hash(kit.readPack(pack, path));
+      packs[`${pack}:${path}`] = sha;
+      if (sha !== packFiles[path]) drift.push({ path: `stacks/${pack}/${path}`, why: "bundled bytes differ from the kit's manifest" });
+    }
+  }
+  const lines = [...Object.entries(files), ...Object.entries(packs).map(([key, sha]) => [`pack\0${key}`, sha])]
+    .map(([path, sha]) => `${path}\0${sha}\n`).join("");
   return { version: kit.version, integrity: hash(Buffer.from(`${kit.version}\n${lines}`)), files, drift };
 }
 

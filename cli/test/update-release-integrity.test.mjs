@@ -1,5 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { join } from "node:path";
+import { hash, writeFile } from "../src/files.mjs";
 import { loadKit } from "../src/kit.mjs";
 import { canReuse, releaseReview } from "../src/release-review.mjs";
 import { makeKit } from "./helpers.mjs";
@@ -27,4 +29,17 @@ test("AC-4: the source release's bytes are part of the key too", () => {
   const earlier = releaseReview({ fromKit: loadKit(makeKit("0.1.0", v1)), toKit });
   assert.equal(canReuse(earlier, loadKit(makeKit("0.1.0", { "AGENTS.md": "rules v1, rebuilt\n" })), toKit), false);
   assert.equal(canReuse(undefined, loadKit(makeKit("0.1.0", v1)), toKit), false);
+});
+
+test("AC-4: a stack pack rebuilt under the same version label is a new release too", () => {
+  const fromKit = loadKit(makeKit("0.1.0", v1));
+  const withPack = (text) => {
+    const dir = makeKit("0.2.0", v1, { web: { files: { "README.md": hash(Buffer.from(text)) }, next: [] } });
+    writeFile(join(dir, "files", "stacks", "web", "README.md"), text);
+    return loadKit(dir);
+  };
+  const earlier = releaseReview({ fromKit, toKit: withPack("pack v2\n") });
+  const rebuilt = withPack("pack v2, rebuilt\n");
+  assert.equal(canReuse(earlier, fromKit, rebuilt), false);
+  assert.notEqual(releaseReview({ fromKit, toKit: rebuilt }).release.to.integrity, earlier.release.to.integrity);
 });
