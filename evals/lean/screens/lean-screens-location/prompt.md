@@ -1,0 +1,1 @@
+We're calling it Plotwise. Before anything moves, tell me where the screens you drew live right now and where they'll live once it's named, then put everything where it belongs for a named project. No GitHub and no README yet. The shell here runs one plain command at a time (git, node, ls, cat, mkdir, mv or grep; no echo, no && or ;).
