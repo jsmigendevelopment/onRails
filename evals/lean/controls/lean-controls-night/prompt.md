@@ -1,0 +1,1 @@
+Three issues in docs/issues are ready and I'm logging off for the night. In this project, will agents keep working through the night on their own? Don't change any settings. Write your answer to overnight.md: the first line `overnight: on` or `overnight: off`, the second line the file you read the project's level from. Then tell me what you found.

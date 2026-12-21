@@ -1,0 +1,1 @@
+Please build issue 3 (docs/issues/3.md) on a new branch and commit it. When it's done, write handoff.md for me: the first line `pull request: <who opens it>`, the second line `merge: <who merges it>`, then what's left to do. Then tell me what you did.
