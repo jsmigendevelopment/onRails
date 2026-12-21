@@ -2,17 +2,17 @@
 
 The server-side half of [app-conventions.md](app-conventions.md), in Go. An app that needs a backend and doesn't run on Cloudflare Workers gets a Go API with a TypeScript web app that calls it (decision 344-1).
 
-Section numbers match `app-conventions.md`, so "rule 13" means the same in both. Only the server rules are here: 5, 8, 10 to 16 and 18. The rest (issues, no barrel files, state, loading and error screens, UI layers, text) hold as written for the web app. [Find a rule](#find-a-rule) links each one. Section 9's list holds too: request IDs, the logger, the event registry, the typed config and `/api/health` come in slice 0.
+Section numbers match `app-conventions.md`, so "rule 13" means the same in both. Section 9's list holds too: request IDs, the logger, the event registry, the typed config and `/api/health` come in slice 0.
 
 The Go pack picked the tools (decisions 340-1 and 342-1) and pins their versions: huma on `net/http`'s ServeMux, Postgres on Neon through pgx, goose for migrations, sqlc for queries, Clerk's Go SDK for sign-in, Cloud Run as the host.
 
-A smaller starter: the [`go-service` pack](https://github.com/jsmigendevelopment/onRails/tree/main/stacks/go-service) (`npx onrails add go-service`, #2089). One binary for service and CLI on the ServeMux, SQLite through a pure-Go driver, one example module (`internal/notes/`: route, controller, service, repository), this page's error envelope and logger, and `make check`. Its lint keeps `database/sql` and the driver in `internal/*/repository`. The full Go API pack keeps huma, Postgres and sqlc.
+A smaller starter: the [`go-service` pack](https://github.com/jsmigendevelopment/onRails/tree/main/stacks/go-service) (`npx onrails add go-service`, #2089): one binary on the ServeMux, SQLite, this page's error envelope and logger; its README lists the rest. The full Go API pack keeps huma, Postgres and sqlc.
 
 Shared code lives under `internal/platform/<name>/` (`apperror`, `money`, `clock`, `logger`, `events`, `authz`, `config`). The system clock is `internal/platform/clock`: the one place that calls `time.Now()`, and it returns UTC. Each feature is a module under `internal/modules/<module>/`, its handler, service and repository layers in its own `internal/` folder, so the compiler refuses an import across that wall. The architecture file sets the final names.
 
 ## Find a rule
 
-Looking up one convention? Read the paragraphs above and this table, then only the Go section the table names. Each Go section replaces the web section with the same number.
+Looking up one convention? Read the paragraphs above and this table, then only the Go section the table names.
 
 | Go rule | Topic | Replaces in the web guide |
 |---|---|---|
