@@ -10,23 +10,18 @@ Source: tanstack.com/hotkeys, "Copy Hotkeys prompt" (`TanStack/tanstack.com` `sr
 
 ## Version
 
-`@tanstack/react-hotkeys` **0.27.2** on npm, checked 2026-11-23 (MIT, React 18+; it re-exports `@tanstack/hotkeys` 0.33.1). **Young (0.x):** any minor release can break. Pin it exactly (`pnpm add -E`), read the changelog for every bump, keep Dependabot from auto-merging it, and mark it young in `docs/stack.md` (the `dependencies` skill).
+`@tanstack/react-hotkeys` **0.27.2** on npm, checked 2026-11-23 (MIT, React 18+; it re-exports `@tanstack/hotkeys` 0.33.1).
 
 ## API check
 
-Read in `TanStack/hotkeys` at `418247d` (2026-11-21, `react-hotkeys` 0.27.2): every name in the prompt exists. Syntax: a chord `'Mod+S'`, a sequence `['G', 'G']`, a physical key in brackets (`'Mod+[KeyS]'`, `'[Enter]'`), and `exclusive={{ allow: ['global'] }}`. At 0.x, check the names again before each upgrade.
-
-## The kit's rules on top
-
-- **Every shortcut has a visible alternative** (a button or menu item). A shortcut is never the only way.
-- **Don't fight the platform:** keep the default `ignoreInputs: 'auto'` (in a field, single keys and `Shift`/`Alt` chords don't fire; `Mod` chords and `Escape` do). Nothing on browser or screen-reader keys. `Mod`, not `Ctrl` or `Cmd`.
-- **One place for app shortcuts:** `defineAppHotkeys` in one file, the `useAppHotkeyList` cheat sheet opened with `?`, and `formatForDisplay` labels wherever a shortcut shows.
-- **Rebinding** is a personal setting (local storage, or the server if it must follow the person), validated on load. `onReject` says why a conflict was refused.
+Read in `TanStack/hotkeys` at `418247d` (2026-11-21, `react-hotkeys` 0.27.2): every name in the prompt exists. Syntax: a chord `'Mod+S'`, a sequence `['G', 'G']`, a physical key in brackets (`'Mod+[KeyS]'`, `'[Enter]'`), and `exclusive={{ allow: ['global'] }}`.
 
 ## Done when
 
-- [ ] The version is pinned exactly and marked young in `docs/stack.md`.
-- [ ] Each shortcut has an e2e test (press it, see the effect) and a visible alternative.
-- [ ] Typing in a field never fires a page shortcut (an e2e test).
-- [ ] An open dialog blocks the page's shortcuts (an e2e test).
-- [ ] The cheat sheet lists every app shortcut with platform-correct labels and is axe clean.
+- [ ] The version is pinned exactly and marked young in `docs/stack.md`. **Young (0.x):** any minor release can break. Pin with `pnpm add -E`; at every bump read the changelog and check the API names again; keep Dependabot from auto-merging it (the `dependencies` skill).
+- [ ] Each shortcut has an e2e test (press it, see the effect) and a visible alternative. **Every shortcut has a visible alternative** (a button or menu item). A shortcut is never the only way. Nothing on browser or screen-reader keys.
+- [ ] Typing in a field never fires a page shortcut (an e2e test). **Don't fight the platform:** keep the default `ignoreInputs: 'auto'` (in a field, single keys and `Shift`/`Alt` chords don't fire; `Mod` chords and `Escape` do).
+- [ ] An open dialog blocks the page's shortcuts (an e2e test). **Dialog first:** its `HotkeysProvider` has a scope and `exclusive`.
+- [ ] The cheat sheet lists every app shortcut with platform-correct labels and is axe clean. **One place for app shortcuts:** `defineAppHotkeys` in one file, the `useAppHotkeyList` cheat sheet opened with `?`, and `formatForDisplay` labels wherever a shortcut shows. `Mod`, not `Ctrl` or `Cmd`.
+
+**Rebinding** (no check) is a personal setting (local storage, or the server if it must follow the person), validated on load. `onReject` says why a conflict was refused.
