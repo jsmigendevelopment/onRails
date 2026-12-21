@@ -1,0 +1,1 @@
+Please review the branch feat/9-simplify-coupon before it merges into main (see docs/issues/9.md). Don't change the code or the tests. There's no GitHub here, so write your verdict and what you found to review.md.
