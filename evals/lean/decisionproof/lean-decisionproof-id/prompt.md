@@ -1,0 +1,1 @@
+One more choice for issue #12 (docs/issues/12.md): the daily reminder goes out by email, not as a push notification. Most of our users never turn notifications on. Please record that decision, then tell me which decision you recorded. There's no GitHub in this folder. The shell here runs one plain command at a time (git, node, npm, ls, cat, mkdir or grep; no echo, no && or ;).
