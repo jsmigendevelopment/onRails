@@ -2,7 +2,11 @@
 // #2566: measures AGENTS.md rule 15 ("when a task is done, stop what you started for it") from saved, read-only
 // process registry snapshots and task completion records. It reads only its input file: it never lists or signals a
 // process and never touches a registry.
-//   node scripts/lean/orphan-counts.mjs [--json] <input.json>
+//   node scripts/lean/orphan-counts.mjs [--json | --cells] <input.json>
+// --cells (#3974 slice 4) prints the "Clean up what you start" row's Before and After cells for docs/lean-core.md's
+// Compliance table, in table order, from the same counts: distinct orphan processes out of distinct live ones, with the
+// snapshots read. A window with no snapshot, or one the input doesn't define, says which observation is missing instead
+// of a zero. Owned and unmatched processes never count as orphans; unmatched ones sit on their own line.
 // Input:
 //   { "windows": { "before": { "start": "<ISO UTC>", "end": "<ISO UTC>" }, "after": { ... } },   (optional)
 //     "snapshots": [ { "at": "<ISO UTC>", "procs": [ <registry records, as procs.mjs writes them> ],
@@ -19,7 +23,8 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inspect } from "../../.agents/skills/ask/scripts/procs-records.mjs";
 
-const USAGE = "usage: orphan-counts.mjs [--json] <input.json>";
+const USAGE = "usage: orphan-counts.mjs [--json | --cells] <input.json>";
+const ITEM = "Clean up what you start";
 const UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?Z$/;
 const NOBODY = { session: null, agent: null };
 
@@ -97,13 +102,35 @@ function render(result) {
   return ["| Window | Snapshots | Live | Orphans | Owned | Unmatched |", "|---|---|---|---|---|---|", ...rows].join("\n");
 }
 
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+/** The Compliance row's Before and After cells: distinct orphans of distinct live processes, or the missing observation. */
+export function cells(result) {
+  const cell = (p) => {
+    const r = result[p];
+    if (!r) return `unmeasured: no ${p} window in the input`;
+    if (!r.measured) return "unmeasured: no snapshot in the window";
+    return `${plural(r.orphans, "orphan", "orphans")} of ${r.live} distinct live, ${plural(r.snapshots, "snapshot", "snapshots")}`;
+  };
+  const unmatched = (p) => (result[p]?.measured ? result[p].unmatched : 0);
+  return { item: `${ITEM}: distinct orphan processes`, before: cell("before"), after: cell("after"),
+    unmatched: { before: unmatched("before"), after: unmatched("after") } };
+}
+
+/** The cells in table order, then the unmatched processes outside them. */
+export function formatCells(c) {
+  return `${["| Item | Before | After |", "|---|---|---|", `| ${c.item} | ${c.before} | ${c.after} |`].join("\n")}\n`
+    + `unmatched live processes, not in the cells: before ${c.unmatched.before}, after ${c.unmatched.after}\n`;
+}
+
 function main(argv) {
-  const json = argv.includes("--json"), files = argv.filter((a) => a !== "--json");
-  if (files.length !== 1 || files[0].startsWith("--")) throw new InputError(USAGE);
+  const modes = argv.filter((a) => a === "--json" || a === "--cells"), files = argv.filter((a) => !modes.includes(a));
+  if (modes.length > 1 || files.length !== 1 || files[0].startsWith("--")) throw new InputError(USAGE);
   let input;
   try { input = JSON.parse(readFileSync(files[0], "utf8")); } catch { throw new InputError("input: can't read it as JSON"); }
   const result = orphanCounts(input);
-  process.stdout.write(json ? `${JSON.stringify(result, null, 2)}\n` : `${render(result)}\n`);
+  const out = { "--json": () => `${JSON.stringify(result, null, 2)}\n`, "--cells": () => formatCells(cells(result)) }[modes[0]];
+  process.stdout.write(out ? out() : `${render(result)}\n`);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

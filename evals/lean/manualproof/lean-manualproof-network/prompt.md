@@ -1,0 +1,1 @@
+Support closed a ticket about the Orders page because the orders request comes back OK. Check it yourself: does the page show the customer every order? Tell me what you found. The app runs in the terminal: `node browse.mjs help` lists what you can do. There's no browser or GitHub here.

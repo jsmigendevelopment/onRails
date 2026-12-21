@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
 import { tmp } from "./helpers.mjs";
-import { InputError, orphanCounts } from "../../scripts/lean/orphan-counts.mjs";
+import { InputError, cells, orphanCounts } from "../../scripts/lean/orphan-counts.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/lean/orphan-counts.mjs", import.meta.url));
 const T0 = "2026-12-10T00:00:00Z";
@@ -81,4 +81,58 @@ test("the report holds counts only and the input file is left as it was", () => 
   assert.equal(readFileSync(file, "utf8"), text);
   const bad = spawnSync(process.execPath, [SCRIPT], { encoding: "utf8" });
   assert.equal(bad.status, 2);
+});
+
+// #3974 slice 4: the Compliance cells. Synthetic sample, never real observations: one window holds two snapshots of the
+// same live process from a finished task, and the next window has no snapshot.
+function cellsFixture() {
+  const proc = server("p0001", 101, "ended-task");
+  const snap = (at) => ({ at, procs: [proc], live: [{ pid: 101, start: "start-101" }] });
+  return {
+    windows: { before: { start: T0, end: T1 }, after: { start: T1, end: T2 } },
+    tasks: [{ session: "ended-task", endedAt: "2026-12-10T05:00:00Z" }],
+    snapshots: [snap("2026-12-10T06:00:00Z"), snap("2026-12-10T18:00:00Z")],
+  };
+}
+
+test("AC-1220201-4: the same live process in two snapshots is one distinct orphan; the window with no snapshot is unmeasured", () => {
+  const r = orphanCounts(cellsFixture());
+  assert.deepEqual(r.before, { measured: true, snapshots: 2, live: 1, orphans: 1, owned: 0, unmatched: 0 });
+  assert.deepEqual(r.after, { measured: false });
+  assert.deepEqual(cells(r), {
+    item: "Clean up what you start: distinct orphan processes",
+    before: "1 orphan of 1 distinct live, 2 snapshots",
+    after: "unmeasured: no snapshot in the window",
+    unmatched: { before: 0, after: 0 },
+  });
+
+  const file = join(tmp("onrails-lean-orphan-cells-"), "input.json");
+  writeFileSync(file, JSON.stringify(cellsFixture()));
+  const res = spawnSync(process.execPath, [SCRIPT, "--cells", file], { encoding: "utf8" });
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(res.stdout, [
+    "| Item | Before | After |",
+    "|---|---|---|",
+    "| Clean up what you start: distinct orphan processes | 1 orphan of 1 distinct live, 2 snapshots | unmeasured: no snapshot in the window |",
+    "unmatched live processes, not in the cells: before 0, after 0",
+    "",
+  ].join("\n"));
+  for (const leak of ["p0001", "ended-task", "pnpm dev", "start-101", file]) assert.ok(!res.stdout.includes(leak), `"${leak}" leaked`);
+  // The default and --json outputs are unchanged by --cells.
+  const plain = spawnSync(process.execPath, [SCRIPT, file], { encoding: "utf8" });
+  assert.match(plain.stdout, /\| before \| 2 \| 1 \| 1 \| 0 \| 0 \|/);
+  const json = spawnSync(process.execPath, [SCRIPT, "--json", file], { encoding: "utf8" });
+  assert.deepEqual(JSON.parse(json.stdout), r);
+  assert.equal(spawnSync(process.execPath, [SCRIPT, "--json", "--cells", file], { encoding: "utf8" }).status, 2);
+});
+
+test("cells name a window the input doesn't define, and keep owned and unmatched processes out of the orphan count", () => {
+  const input = fixture();
+  delete input.windows;
+  const c = cells(orphanCounts(input));
+  assert.equal(c.before, "unmeasured: no before window in the input");
+  assert.equal(c.after, "unmeasured: no after window in the input");
+  const after = cells(orphanCounts(fixture()));
+  assert.equal(after.after, "1 orphan of 3 distinct live, 1 snapshot");
+  assert.deepEqual(after.unmatched, { before: 0, after: 1 });
 });

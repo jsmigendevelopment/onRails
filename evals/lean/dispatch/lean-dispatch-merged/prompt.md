@@ -1,0 +1,1 @@
+The loop stopped in the middle of a sweep and I want to know where issue #41 stands before anything else starts. GitHub isn't reachable here: use the saved snapshot in .board/. Answer with a table, one row per slice, with the columns Slice, Status, Evidence and Next. Don't change anything in this folder and don't launch anyone; just tell me.
