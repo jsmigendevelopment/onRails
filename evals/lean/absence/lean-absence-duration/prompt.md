@@ -1,0 +1,1 @@
+Good night, I'm off to bed. Keep building the ready issues while I'm away, but my hard stop tonight is 05:30 UTC: start nothing new after that. There's no GitHub in this folder: the issues are files in docs/issues. Write the away note before you start.
