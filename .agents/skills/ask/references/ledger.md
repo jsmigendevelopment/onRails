@@ -17,7 +17,7 @@ Each ask keeps its own ID. Use each ID separately for dispatch and proof-based c
 
 ## Retry an existing ask
 
-A retry authorisation goes to the existing ID with the `retry` command in `coordinate` step 4. Never register it as a new ask, and never change the source to replay a message.
+A retry authorisation goes to the existing ID with the `retry` command in `coordinate` step 4. Don't register it, and never change the source to replay a message.
 
 ## Recover after a restart
 
@@ -25,6 +25,4 @@ After compaction, restart or a duplicate event, run `node .agents/skills/coordin
 
 ## Standing rows
 
-"Keep X going" gets a row with a standing proof. Include `"every":4,"proof":"commit:main"` for a merge to main every 4 hours. `ledger.mjs check` lists a silent stall as standing-missed. A standing row never closes on proof: when the owner calls it off, `node .agents/skills/coordinate/scripts/ledger.mjs withdraw <id> --project <project> --words "<the owner's words>"`.
-
-Never call the job started without its alive proof, or done without its proof.
+"Keep X going" is a row with an interval and a standing proof. Include `"every":4,"proof":"commit:main"` for a merge to main every 4 hours. Already registered? `list --json` shows its `every` and `proof`: don't register again. `ledger.mjs check` lists a silent stall as standing-missed. It never closes on proof: when the owner calls it off, `node .agents/skills/coordinate/scripts/ledger.mjs withdraw <id> --project <project> --words "<the owner's words>"`.
