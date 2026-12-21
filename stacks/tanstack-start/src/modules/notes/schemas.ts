@@ -1,7 +1,7 @@
 import * as z from 'zod'
 
 import { NOTE_TITLE_MAX_LENGTH } from './policy'
-import { NOTE_SORTS } from './search'
+import { DEFAULT_NOTE_SORT, NOTE_SORTS } from './search'
 
 // The wire contract, shared by the client forms and the server controller.
 // Strict objects: an unknown field is a validation error, not silently dropped.
@@ -26,7 +26,7 @@ export const noteFilter = z.string().trim().max(100, 'Keep the search under 100 
 
 export const browseNotesInput = listNotesInput.extend({
   q: noteFilter.optional(),
-  sort: noteSort.default('newest'),
+  sort: noteSort.default(DEFAULT_NOTE_SORT),
 })
 
 export const getNoteInput = z.strictObject({ id: z.uuid() })

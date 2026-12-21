@@ -2,7 +2,7 @@ import { createFileRoute, stripSearchParams } from '@tanstack/react-router'
 
 import { pageHead } from '@/lib/seo'
 import { notesQueries } from '@/modules/notes/hooks/notes-queries'
-import { parseNotesSearch } from '@/modules/notes/search'
+import { notesSearchDefaults, parseNotesSearch } from '@/modules/notes/search'
 import { NotesView } from '@/modules/notes/ui/views/notes-view'
 
 // Thin: validate the URL, start the list loading, render the module's view. The server function
@@ -10,7 +10,7 @@ import { NotesView } from '@/modules/notes/ui/views/notes-view'
 export const Route = createFileRoute('/notes')({
   // ?q=&sort=&page=: shareable list state. Defaults are left out of the URL, so /notes stays /notes.
   validateSearch: parseNotesSearch,
-  search: { middlewares: [stripSearchParams({ sort: 'newest', page: 1 })] },
+  search: { middlewares: [stripSearchParams(notesSearchDefaults)] },
   loaderDeps: ({ search }) => search,
   head: () =>
     pageHead({ path: '/notes', title: 'Notes', description: 'Your notes, kept private.', noindex: true }),
