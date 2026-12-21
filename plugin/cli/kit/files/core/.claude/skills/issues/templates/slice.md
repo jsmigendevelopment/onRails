@@ -16,6 +16,15 @@ title: "[pass N] <slice>: <what a user can do after this>"
 
 <!-- Link the vision, MVP or feedback this comes from. -->
 
+## Public reproduction
+
+<!-- Only for an issue filed in a public repo; a private one deletes this section. Steps a stranger runs on a fresh checkout, citing public links only.
+     Impact: who it affects and how much. Cost: the size and any running cost. Before export: references/consistency.md, "Public drafts". -->
+
+## Rollback
+
+<!-- How to undo it once merged: a revert, a flag, or a data step. -->
+
 ## Decisions
 
 <!-- One line per choice this step needs, with where it was made: docs/<path>, library:<path>, or the dossier: line a research dossier ends with.

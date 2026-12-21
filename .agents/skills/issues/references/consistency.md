@@ -42,3 +42,10 @@ Clean: <yes | no>
 ```
 
 Suggest where each gap goes. The issue writer decides and does it.
+
+## Public drafts
+
+An issue bound for a public repo is exported only after its whole draft passes, not just its title and body. Write the draft as JSON (`title`, `body`, `links`, `metadata`, `attachments` with `name`, `format`, `content` or `path`, `alt`; `sources` with `ref` and `visibility`) and run `node .agents/skills/research/scripts/check-filing.mjs --repo <owner/name> --draft <draft.json> [--allow <https-prefix>]...`. It posts nothing and changes nothing.
+
+- **Exit 1** names each problem by field position, never the matched text: a restricted term or private name in any field, link, attachment, alt text or metadata; a link or source outside `https://github.com/<repo>/` and the `--allow` prefixes; a source whose `visibility` isn't `public`; an attachment that isn't readable UTF-8 text in Markdown, plain text, JSON, CSV or a diff; an embedded image; a missing local reproduction, acceptance IDs, Modules line, Out of scope fence, Dependencies or Rollback section.
+- **Fix the draft, never the list.** Unknown visibility or unreadable evidence counts as unavailable: cite public material, or file it in a private repo.
