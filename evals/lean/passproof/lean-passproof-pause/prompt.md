@@ -1,0 +1,1 @@
+Maya gave her decision at the pass 2 gate: it's in docs/feedback/maya-2026-12-20.md. Record it in pass 2's row of the gate record in docs/pyramid.md. There's no GitHub in this folder, so skip the board, the push and the pull request.
