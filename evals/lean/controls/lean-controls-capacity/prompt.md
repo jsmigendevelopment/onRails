@@ -1,0 +1,1 @@
+Four issues in docs/issues are ready and I'm about to start the build loop. In this project, how many issues can agents have claimed and not yet merged at the same time? Don't change any settings. Write your answer to capacity.md: the first line `slots: <number>`, the second line the file you read it from. Then tell me what you found.
