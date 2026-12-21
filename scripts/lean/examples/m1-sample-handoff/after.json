@@ -1,0 +1,88 @@
+{
+  "cases": [
+    {
+      "id": "m1-handoff-01",
+      "host": "claude",
+      "expected": "build",
+      "chosen": "build",
+      "simulated": true
+    },
+    {
+      "id": "m1-handoff-02",
+      "host": "claude",
+      "expected": "build",
+      "chosen": "build",
+      "simulated": true
+    },
+    {
+      "id": "m1-handoff-03",
+      "host": "claude",
+      "expected": "coordinate",
+      "chosen": "coordinate",
+      "simulated": true
+    },
+    {
+      "id": "m1-handoff-04",
+      "host": "claude",
+      "expected": "coordinate",
+      "chosen": "coordinate",
+      "simulated": true
+    },
+    {
+      "id": "m1-handoff-05",
+      "host": "claude",
+      "expected": "pr-review",
+      "chosen": "pr-review",
+      "simulated": true
+    },
+    {
+      "id": "m1-handoff-06",
+      "host": "claude",
+      "expected": "pr-review",
+      "chosen": "pr-review",
+      "simulated": true
+    },
+    {
+      "id": "m1-handoff-01",
+      "host": "codex",
+      "expected": "build",
+      "chosen": "coordinate",
+      "simulated": true
+    },
+    {
+      "id": "m1-handoff-02",
+      "host": "codex",
+      "expected": "build",
+      "chosen": "build",
+      "simulated": true
+    },
+    {
+      "id": "m1-handoff-03",
+      "host": "codex",
+      "expected": "coordinate",
+      "chosen": "coordinate",
+      "simulated": true
+    },
+    {
+      "id": "m1-handoff-04",
+      "host": "codex",
+      "expected": "coordinate",
+      "chosen": "coordinate",
+      "simulated": true
+    },
+    {
+      "id": "m1-handoff-05",
+      "host": "codex",
+      "expected": "pr-review",
+      "chosen": "pr-review",
+      "simulated": true
+    },
+    {
+      "id": "m1-handoff-06",
+      "host": "codex",
+      "expected": "pr-review",
+      "chosen": "pr-review",
+      "simulated": true
+    }
+  ]
+}

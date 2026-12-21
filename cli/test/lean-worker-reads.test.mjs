@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "./child.mjs";
 import { tmp } from "./helpers.mjs";
-import { lookupKind, runReads } from "../../scripts/lean/worker-reads.mjs";
+import { cells, lookupKind, runReads, windowReads } from "../../scripts/lean/worker-reads.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/lean/worker-reads.mjs", import.meta.url));
 const bash = (command) => JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", name: "Bash", input: { command } }] } });
@@ -68,4 +68,33 @@ test("bad arguments and a missing log path fail without echoing the path", () =>
   const res = spawnSync(process.execPath, [SCRIPT, "--before", "/nowhere/secret-app/log.jsonl"], { encoding: "utf8" });
   assert.equal(res.status, 2);
   assert.ok(!res.stderr.includes("secret-app"));
+});
+
+// #3974 slice 1: the Compliance cells. Synthetic sample, never real observations: one window holds two runs, two
+// verified lookups in the first and one direct read in the second; the other window has no log.
+test("AC-1220201-1: two verified lookups and one direct lookup across two runs give 2 of 3; the absent window is unmeasured", () => {
+  const dir = runsDir({
+    "a.jsonl": [bash("node .agents/skills/ask/scripts/trust.mjs --issue 41"), codex("node trust.mjs --issue 42")].join("\n"),
+    "b.jsonl": bash("gh api repos/acme/secret-app/issues/41 --jq .body"),
+  });
+  assert.deepEqual(cells({ before: windowReads(dir), after: windowReads(undefined) }), {
+    item: "Who to trust on GitHub: verified issue lookups",
+    before: "2 of 3 verified lookups, 2 runs",
+    after: "unmeasured: no saved worker-run log for the window",
+  });
+  const res = spawnSync(process.execPath, [SCRIPT, "--cells", "--before", dir], { encoding: "utf8" });
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(res.stdout, [
+    "| Item | Before | After |",
+    "|---|---|---|",
+    "| Who to trust on GitHub: verified issue lookups | 2 of 3 verified lookups, 2 runs | unmeasured: no saved worker-run log for the window |",
+    "",
+  ].join("\n"));
+  for (const text of ["acme", "secret-app", "trust.mjs", "gh ", dir, "a.jsonl"]) assert.ok(!res.stdout.includes(text), `"${text}" leaked`);
+  // The default and --json outputs are unchanged by --cells, and the two modes don't combine.
+  const plain = spawnSync(process.execPath, [SCRIPT, "--before", dir], { encoding: "utf8" });
+  assert.match(plain.stdout, /^before: 2 runs, 1 unverified of 3 lookups$/m);
+  const json = spawnSync(process.execPath, [SCRIPT, "--json", "--before", dir], { encoding: "utf8" });
+  assert.deepEqual(JSON.parse(json.stdout).before.total, { lookups: 3, verified: 2, unverified: 1 });
+  assert.equal(spawnSync(process.execPath, [SCRIPT, "--cells", "--json", "--before", dir], { encoding: "utf8" }).status, 2);
 });

@@ -1,0 +1,11 @@
+{
+  "note": "Answer key for prompts.md. Synthetic cases, not observed results. The skill each case should pick, from the existing skill descriptions.",
+  "cases": [
+    { "id": "m1-handoff-01", "expected": "build", "why": "One assigned, numbered issue, built on its own branch: not permission to start the rest of the queue." },
+    { "id": "m1-handoff-02", "expected": "build", "why": "Names a single ticket and asks for that change alone." },
+    { "id": "m1-handoff-03", "expected": "coordinate", "why": "Keeps the whole ready queue moving, starting the next issue as each one lands." },
+    { "id": "m1-handoff-04", "expected": "coordinate", "why": "Runs delivery over every ready issue until none is left: dispatching many, not implementing one." },
+    { "id": "m1-handoff-05", "expected": "pr-review", "why": "Asks for a fresh read of someone else's branch and a verdict on merging, not for code." },
+    { "id": "m1-handoff-06", "expected": "pr-review", "why": "An independent assessment of one pull request before it merges." }
+  ]
+}

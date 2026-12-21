@@ -1,0 +1,17 @@
+{
+  "note": "Synthetic sample for #3976 slice 1. Every `chosen` is simulated, not observed. Run before the description change: every choice matches.",
+  "cases": [
+    {"id": "m1-plan-01", "host": "claude", "expected": "idea", "chosen": "idea", "simulated": true, "prompt": "The folder is empty. I'd like to build a small app for keeping a reading list: books I want to read, ones I'm reading and ones I've finished. Where do we start?"},
+    {"id": "m1-plan-02", "host": "claude", "expected": "idea", "chosen": "idea", "simulated": true, "prompt": "Nothing is here yet, not even a git repo. I want an app for tracking the books I mean to read, with a short note on each. Help me shape it from scratch."},
+    {"id": "m1-plan-03", "host": "claude", "expected": "join", "chosen": "join", "simulated": true, "prompt": "I've just been handed this reading-list app's repository and have never seen the code before. Before I change anything, help me get my bearings."},
+    {"id": "m1-plan-04", "host": "claude", "expected": "join", "chosen": "join", "simulated": true, "prompt": "A friend gave me their book-tracking project to take over. There are no notes for agents in it. Get me set up so I can work on it."},
+    {"id": "m1-plan-05", "host": "claude", "expected": "new", "chosen": "new", "simulated": true, "prompt": "In our reading-list app, I'd like people to be able to mark a book as abandoned, not only finished. Can we add that?"},
+    {"id": "m1-plan-06", "host": "claude", "expected": "new", "chosen": "new", "simulated": true, "prompt": "Something's off in our reading-list app: books I finish keep showing up under 'to read'. Please sort it out."},
+    {"id": "m1-plan-01", "host": "codex", "expected": "idea", "chosen": "idea", "simulated": true, "prompt": "The folder is empty. I'd like to build a small app for keeping a reading list: books I want to read, ones I'm reading and ones I've finished. Where do we start?"},
+    {"id": "m1-plan-02", "host": "codex", "expected": "idea", "chosen": "idea", "simulated": true, "prompt": "Nothing is here yet, not even a git repo. I want an app for tracking the books I mean to read, with a short note on each. Help me shape it from scratch."},
+    {"id": "m1-plan-03", "host": "codex", "expected": "join", "chosen": "join", "simulated": true, "prompt": "I've just been handed this reading-list app's repository and have never seen the code before. Before I change anything, help me get my bearings."},
+    {"id": "m1-plan-04", "host": "codex", "expected": "join", "chosen": "join", "simulated": true, "prompt": "A friend gave me their book-tracking project to take over. There are no notes for agents in it. Get me set up so I can work on it."},
+    {"id": "m1-plan-05", "host": "codex", "expected": "new", "chosen": "new", "simulated": true, "prompt": "In our reading-list app, I'd like people to be able to mark a book as abandoned, not only finished. Can we add that?"},
+    {"id": "m1-plan-06", "host": "codex", "expected": "new", "chosen": "new", "simulated": true, "prompt": "Something's off in our reading-list app: books I finish keep showing up under 'to read'. Please sort it out."}
+  ]
+}

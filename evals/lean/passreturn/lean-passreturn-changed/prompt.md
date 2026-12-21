@@ -1,0 +1,1 @@
+Pass 1 of Listy is done and at its gate. Take the next goal in docs/next-goal.md and write pass 2's issues. There's no GitHub in this folder, so write each issue as a Markdown file under issues/ (issues/1.md and so on), then tell me what you did. The shell here runs one plain command at a time (git, node, ls, cat, mkdir or grep; no echo, no && or ;).

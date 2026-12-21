@@ -1,5 +1,8 @@
 // #2567: the per-run check for the M1 "read issues through trust.mjs" rule, built on #2479's log counting.
-//   node scripts/lean/worker-reads.mjs [--json] [--before <log path>] [--after <log path>]
+//   node scripts/lean/worker-reads.mjs [--json | --cells] [--before <log path>] [--after <log path>]
+// --cells (#3974 slice 1) prints the "Who to trust on GitHub" row's Before and After cells for docs/lean-core.md's
+// Compliance table, in table order, from the same counts: verified lookups out of all issue lookups, summed across the
+// window's runs (lookups are the unit, not runs). A window with no log path says which observation is missing.
 // Each log file is one saved worker run; a folder is read whole, recursively. Only structured tool calls count (JSON
 // transcript lines that #2479's callsInLine reads as shell calls): plain text, user messages and tool output never do.
 // An issue lookup is verified when it goes through `trust.mjs --issue`, and unverified when it reads an issue or its
@@ -11,7 +14,8 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { callsInLine } from "./usage.mjs";
 
-const USAGE = "usage: worker-reads.mjs [--json] [--before <log path>] [--after <log path>]";
+const USAGE = "usage: worker-reads.mjs [--json | --cells] [--before <log path>] [--after <log path>]";
+const ITEM = "Who to trust on GitHub: verified issue lookups";
 const WINDOWS = ["before", "after"];
 const SHELL_TOOLS = new Set(["Bash", "shell", "shell_command", "exec_command", "local_shell", "command_execution"]);
 const VERIFIED = /\btrust\.mjs\b[^|;&]*--issue\b/;
@@ -74,18 +78,36 @@ function format(report) {
   return `${lines.join("\n")}\n`;
 }
 
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+/** The Compliance row's Before and After cells: verified lookups of all lookups across runs, or the missing observation. */
+export function cells(report) {
+  const cell = (name) => {
+    const w = report[name];
+    if (w.unmeasured) return "unmeasured: no saved worker-run log for the window";
+    return `${w.total.verified} of ${plural(w.total.lookups, "verified lookup", "verified lookups")}, ${plural(w.runs.length, "run", "runs")}`;
+  };
+  return { item: ITEM, before: cell("before"), after: cell("after") };
+}
+
+/** The cells in table order. */
+export function formatCells(c) {
+  return `${["| Item | Before | After |", "|---|---|---|", `| ${c.item} | ${c.before} | ${c.after} |`].join("\n")}\n`;
+}
+
 function main(argv) {
   const paths = {};
-  let json = false;
+  let mode = "";
   for (let i = 0; i < argv.length; i += 1) {
     const name = argv[i].startsWith("--") ? argv[i].slice(2) : "";
-    if (argv[i] === "--json") json = true;
+    if ((argv[i] === "--json" || argv[i] === "--cells") && !mode) mode = argv[i];
     else if (WINDOWS.includes(name) && argv[i + 1] && paths[name] === undefined) paths[name] = argv[++i];
     else throw new Error(USAGE);
   }
   if (!Object.keys(paths).length) throw new Error(USAGE);
   const report = Object.fromEntries(WINDOWS.map((n) => [n, windowReads(paths[n])]));
-  process.stdout.write(json ? `${JSON.stringify(report)}\n` : format(report));
+  const out = { "--json": () => `${JSON.stringify(report)}\n`, "--cells": () => formatCells(cells(report)) }[mode];
+  process.stdout.write(out ? out() : format(report));
 }
 
 if (process.argv[1] && realpathSync(resolve(process.argv[1])) === realpathSync(fileURLToPath(import.meta.url))) {
