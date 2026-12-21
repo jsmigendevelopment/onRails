@@ -1,8 +1,8 @@
 # App conventions checklist
 
-Load this from `pr-review` step 6 when the diff includes app code; step 6's Issue link line stays in `SKILL.md` for every pull request. Check each line against the guide for the stack in `docs/stack.md`'s Backend row: `guide/app-conventions.md` in the kit, or `guide/app-conventions-go.md` for a Go backend; rule numbers match. One line each. Findings go under `conventions`; the must-fix categories in `SKILL.md`'s Verdict section decide whether one blocks.
+The Issue link line stays in `SKILL.md`'s step 6 for every pull request. Check each line against the guide for the stack in `docs/stack.md`'s Backend row: `guide/app-conventions.md` in the kit, or `guide/app-conventions-go.md` for a Go backend; rule numbers match. One line each. Findings go under `conventions`; the must-fix categories in `SKILL.md`'s Verdict section decide whether one blocks.
 
-**Where to stop.** A view gains or changes a loading state (a loader prefetch, a skeleton, an empty or error state)? Read [Errors, loading and UI layers](#errors-loading-and-ui-layers), then stop, unless the diff changes other app code too. Other app code: also read each section it touches, [Components and state](#components-and-state) for a shared piece, state, a form, a table, props or a re-export, and [APIs, data and operations](#apis-data-and-operations) for routes, OpenAPI, money, time, the database, logging, events, env, text or access. Not sure? Read every section.
+**Where to stop.** A view gains or changes a loading state (a loader prefetch, a skeleton, an empty or error state)? Read [Errors, loading and UI layers](#errors-loading-and-ui-layers), then stop, unless the diff changes other app code too. Other app code: read only the sections it touches: [Components and state](#components-and-state) for a shared piece, state, a form, a table, props or a re-export; [APIs, data and operations](#apis-data-and-operations) for routes, OpenAPI, money, time, the database, logging, events, env, text or access. Not sure? Read every section.
 
 ## Components and state
 
