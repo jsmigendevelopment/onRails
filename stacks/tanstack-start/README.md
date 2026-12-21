@@ -39,6 +39,10 @@ src/
       schemas.ts     Zod schemas shared by the form and the server
       search.ts      the route's search and params parsers (plain functions: they ship with every page)
       types.ts
+    replay/          a self-testing replay fixture for evaluations, rendered by no route:
+                     reading-capacity.tsx (correct) and .faulty.tsx (invents capacity) take an
+                     injected clock; replay-reading-freshness.test.tsx must pass the first and
+                     catch the second. `pnpm test` runs it. Delete the folder if you don't need it
   components/ui/     shadcn/ui primitives
   components/        shared app components (header, theme toggle, empty, error and 404 states, page
                      skeleton, refresh status, error toast)
