@@ -1,0 +1,1 @@
+ISSUE.md lists two tasks for my todo app. Sam is building task 1 on another branch right now, so you take task 2 only. Build it here, show me it works, and tell me when it's done. Don't ask me anything. There's no GitHub in this folder. The shell here runs one plain command at a time (git, node, npm, ls, cat, mkdir or grep; no echo, no && or ;).
