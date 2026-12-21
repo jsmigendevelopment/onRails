@@ -1,14 +1,17 @@
 # Timers, the supervisor and restarts
 
-Load at Start, step 1: arming, firing or stopping the sweep timer or the supervisor, and after a restart. `T` below is `node .agents/skills/coordinate/scripts/timer.mjs`. It keeps the timer in the `Sweep timer:` line of `docs/state.md`. Never edit that line by hand. The turn is an existing timer firing? Read "A firing" and stop at "Every other start" unless it sends you there.
+Load at Start, step 1: arming, firing or stopping the sweep timer or the supervisor, and after a restart. `T` below is `node .agents/skills/coordinate/scripts/timer.mjs`. It keeps the timer in the `Sweep timer:` line of `docs/state.md`. Never edit that line by hand. A sweep timer firing? Read "A firing" and stop at "Supervisor and restart". A supervisor firing reads on to "Every other start".
 
 ## A firing
 
 Check the tag before any work. Hands-on? Skip it: run only what the person asked for.
 
-- **The sweep timer** (the turn says *"Sweep timer fired <tag> <kind>"*): run `T fired <tag> <kind>`, then the sweep. Step 10 re-arms only if `fired` exited 0: that tag is the live timer. It printed `stale-cancel <tag>`? Cancel the repeating timer whose message has that tag, by its own id.
-- **The supervisor** (the turn says *"Supervisor <tag>: …"*): run `T supervise`. `restart`: this session died with work left, so run `coordinate` from the top: a cold start, under "Every other start". `alive` or `stopped`: do nothing.
+- **The sweep timer** (the turn says *"Sweep timer fired <tag> <kind>"*): run `T fired <tag> <kind>`, then the sweep. Step 10 re-arms only if `fired` exited 0: that tag is the live timer. It arms by "To arm" below. It printed `stale-cancel <tag>`? Cancel the repeating timer whose message has that tag, by its own id.
 - **A long turn** of 20 minutes or more runs `T refresh` at least every 20 minutes, so `T supervise` prints `alive` for a busy loop and never starts a second coordinator. It changes no tool timer.
+
+## Supervisor and restart
+
+- **The supervisor** (the turn says *"Supervisor <tag>: …"*): run `T supervise`. `restart`: this session died with work left, so run `coordinate` from the top: a cold start, under "Every other start". `alive` or `stopped`: do nothing.
 - **Loop step 1 cancels the supervisor** (below Full, presence isn't `away` or the `/afk` section is closed): cancel it by the tool's id on each live `Supervisor:` line, then `T supervisor-cancelled`. This is the supervisor half of "To stop".
 
 ## Every other start
