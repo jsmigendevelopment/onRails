@@ -6,6 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { LIMIT, passSummary } from "../src/audit-lineage.mjs";
 
 const read = (p) => readFileSync(fileURLToPath(new URL(`../../${p}`, import.meta.url)), "utf8");
 const GATE = ".agents/docs/pyramid/references/pass-gate.md";
@@ -38,6 +39,56 @@ test("AC-453-1: WHEN the audit (step 1) is read THEN it points to the Pass-gate 
 
 test("AC-453-1: WHEN the audit row is looked up THEN routing's Jobs table has it, so the pointer is not dangling", () => {
   assert.match(read(".agents/skills/routing/SKILL.md"), /^\| Pass-gate audit \(read-only, fresh\) \| .+ \|$/m);
+});
+
+/** A native alias. Built, never written out, so the kit's cite check (decision-ids.test.mjs) skips these fixtures. */
+const d = (id) => ["decision", id].join(" ");
+const finding = (kind, i, owner) => ({ kind, what: `${kind} ${i}`, where: `src/f${i}.ts`, fix: "fix it", owner, evidence: `RAW-EVIDENCE-${i} stack trace` });
+const LINEAGE = {
+  choices: {
+    a: { aliases: [d("43"), d("3634-1")], owner: "CTO gate-cto", status: "active", predecessors: [] },
+    b: { aliases: [d("7")], owner: "PM logs-pm", status: "unresolved", predecessors: [] },
+  },
+  unresolved: [{ alias: d("7"), reason: "it vanished and only content resembles it", candidates: [d("20-1"), d("20-2")] }],
+  events: [{ kind: "changed", alias: d("3634-1"), id: "a", detail: "moved from docs/decisions.md#43; reworded" }],
+};
+
+test("AC-3634-4: WHEN a pass has more findings than fit THEN the combined summary stays under 40 lines with owners, gaps and omitted counts, and no raw evidence", () => {
+  const findings = [
+    ...Array.from({ length: 30 }, (_, i) => finding("shortcut", i, "build-pm")),
+    ...Array.from({ length: 12 }, (_, i) => finding("drift", 100 + i, i % 2 ? "design-pm" : undefined)),
+    ...Array.from({ length: 5 }, (_, i) => finding("gap", 200 + i, "cto")),
+  ];
+  const lines = passSummary({ findings, lineage: LINEAGE }).split("\n");
+  assert.ok(lines.length < LIMIT, `${lines.length} lines`);
+  assert.match(lines[0], /^Pass summary: 47 findings \(5 gap, 12 drift, 30 shortcut\); 1 decision changes, 1 unresolved$/);
+  assert.deepEqual(lines.slice(1, 6).map((l) => l.slice(0, 6)), Array(5).fill("[gap] "), "every gap comes first");
+  assert.ok(lines[6].startsWith(`[unresolved] ${d("7")}: `), lines[6]);
+  assert.ok(lines[6].includes(`(candidates: ${d("20-1")}, ${d("20-2")}) · owner: PM logs-pm`), lines[6]);
+  for (const l of lines.slice(1, -1)) assert.match(l, / · owner: \S/, "each line names its owner");
+  const shown = lines.length - 2;
+  const omitted = /^\+(\d+) omitted: (.+) · owners: (.+)$/.exec(lines.at(-1));
+  assert.ok(omitted, "the last line counts what didn't fit");
+  assert.equal(Number(omitted[1]) + shown, findings.length + 2, "nothing is dropped silently");
+  assert.match(omitted[2], /shortcut/);
+  assert.match(omitted[2], /lineage/);
+  assert.match(omitted[3], /build-pm/);
+  assert.doesNotMatch(lines.join("\n"), /RAW-EVIDENCE|stack trace/);
+});
+
+test("AC-3634-4: WHEN everything fits THEN the summary is the report plus its supplement, with no omitted line", () => {
+  const lines = passSummary({ findings: [finding("gap", 1, "cto")], lineage: LINEAGE }).split("\n");
+  assert.equal(lines.length, 4);
+  assert.equal(lines[3], `[lineage] ${d("3634-1")}: moved from docs/decisions.md#43; reworded · owner: CTO gate-cto`);
+  assert.ok(!lines.some((l) => l.startsWith("+")));
+});
+
+test("AC-3634-4: WHEN step 1 is read THEN it keeps the read-only audit under 40 lines and names the compact lineage option", () => {
+  const audit = step(read(GATE), 1);
+  assert.match(audit, /edit nothing/);
+  assert.match(audit, /under 40 lines: `\[gap\|drift\|shortcut\]/);
+  assert.match(audit, /`node cli\/src\/audit-lineage\.mjs \. --findings <findings\.json>`/);
+  assert.match(audit, /read-only and under 40 lines in all/);
 });
 
 test("AC-453-3: WHEN idea step 9 is read THEN the plan does not wait on a yes when no ask is needed", () => {

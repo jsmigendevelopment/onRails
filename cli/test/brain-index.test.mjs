@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { fake, logger, put, safeEnv, tmp } from "./helpers.mjs";
 import { git } from "./pr-rules-fakes.mjs";
 import { brain } from "../src/brain.mjs";
-import { buildIndex, refresh } from "../src/brain-index.mjs";
+import { buildIndex, decisionChoices, refresh } from "../src/brain-index.mjs";
 import { treeReader } from "../src/brain-read.mjs";
 import { replacements } from "../src/brain-topics.mjs";
 
@@ -173,4 +173,23 @@ test("brain index refuses to write through a link or into a tracked folder", () 
   assert.match(run(["index", linked]).err, /\.onrails is a link/);
   assert.equal(run(["index", dir, "--bogus"]).code, 1);
   assert.equal(run(["index", dir, "--rev"]).code, 1);
+});
+
+test("#3634: decisionChoices reads the frozen table and the files under their native aliases, and leaves the index alone", () => {
+  const dir = history({
+    "docs/decisions.md": "# Decisions\n\nThe marker after the last row (`<!-- decisions-table-end -->`) ends the file.\n\n| # | Date | Decision | Options considered | Why | Originator |\n|---|---|---|---|---|---|\n"
+      + "| 1 | 2026-11-25 | Decisions live here. | a; b | why | person |\n"
+      + "| 2 | 2026-11-25 | Preflight has no dependencies. Replaces decision 1. | a | why | AI pick, not reviewed · Signed off: PM loop |\n"
+      + "<!-- decisions-table-end -->\n| 3 | after the marker | ignored | x | y | person |\n",
+    "docs/decisions/165-1.md": "# Decision 165-1\n\n- **Decision:** Builds run in the session.\n- **Signed off:** CTO gate\n",
+  }, {});
+  const reader = treeReader(dir);
+  const choices = decisionChoices(reader);
+  assert.deepEqual(choices.map((c) => [c.alias, c.locator, c.owner]), [
+    ["decision 1", "docs/decisions.md#1", "person"],
+    ["decision 2", "docs/decisions.md#2", "PM loop"],
+    ["decision 165-1", "docs/decisions/165-1.md", "CTO gate"],
+  ]);
+  assert.deepEqual(choices[1].replaces.map((r) => [r.id, r.scope]), [["1", "full"]]);
+  assert.deepEqual(Object.keys(buildIndex(reader).topics), ["decision:165-1"], "table rows stay out of the index's topics");
 });

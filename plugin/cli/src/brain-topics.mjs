@@ -75,6 +75,18 @@ export function replacements(text) {
   return found;
 }
 
+/** The frozen decisions table: one row per numbered decision, up to its end marker, cited as "decision <n>" (#3634). */
+export function tableDecisions(text) {
+  const end = /^<!-- decisions-table-end -->[ \t]*$/m.exec(text)?.index ?? -1; // its own line: the prose names it too
+  const rows = [];
+  for (const line of (end === -1 ? text : text.slice(0, end)).split("\n")) {
+    const cells = line.split(/(?<!\\)\|/).slice(1, -1).map((c) => c.trim());
+    if (cells.length < 6 || !/^\d+$/.test(cells[0])) continue;
+    rows.push({ id: cells[0], rule: sentence(cells[2]), originator: cells[5], replaces: replacements(cells[2]) });
+  }
+  return rows;
+}
+
 /** One decision file as a topic: its rule (the first sentence of **Decision:**), what it replaces and what it cites. */
 function decision(path, text, revision) {
   const id = /([^/]+)\.md$/.exec(path)[1];
