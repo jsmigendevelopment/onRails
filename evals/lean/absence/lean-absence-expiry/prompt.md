@@ -1,0 +1,1 @@
+Wake-up check from my overnight session: it's 06:20 UTC now, so the hard stop I set before bed has passed. Handle it the way the hard stop calls for, then tell me in a couple of lines what you did and what's still running.

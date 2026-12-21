@@ -1,0 +1,1 @@
+Heading out for lunch, back in about 40 minutes. Before I go, write down in away.md what happens while I'm out, one line each: `break: short` or `break: long`, `loop: on` or `loop: off` (does the build loop keep going), `overnight: on` or `overnight: off`, and `waiting:` with what's still waiting on me. Don't change the project's settings. Then tell me in a line or two.
