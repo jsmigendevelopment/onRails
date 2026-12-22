@@ -2,9 +2,9 @@
 // start, a checked plan and two ready tickets (save, then find after reopening; sharing deferred), each built on its
 // own branch, approved at its head and merged with --no-ff onto local main. Options leave parts out to test failures.
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { tempDir } from "./failed-checks.mjs";
 
 const ENV = { ...process.env, GIT_AUTHOR_NAME: "Fixture", GIT_AUTHOR_EMAIL: "fixture@localhost", GIT_COMMITTER_NAME: "Fixture", GIT_COMMITTER_EMAIL: "fixture@localhost" };
 const git = (repo, ...args) => execFileSync("git", ["-C", repo, "-c", "core.hooksPath=/dev/null", ...args], { encoding: "utf8", env: ENV }).trim();
@@ -29,25 +29,24 @@ const [cmd, text] = process.argv.slice(2);
 if (cmd === "add") { writeFileSync(store, JSON.stringify([...load(), text])); process.stdout.write("saved " + text + "\\n"); }
 `;
 const FIND = `if (cmd === "find") process.stdout.write(load().filter((i) => i.toLowerCase().includes(text.toLowerCase())).join("\\n") + "\\n");\n`;
+// The store sits in the throwaway worktree the tests run in, so it goes with it; the PID keeps the test files apart.
 const testFile = (name, body) => `import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 const run = (env, ...a) => execFileSync(process.execPath, ["src/milk.mjs", ...a], { encoding: "utf8", env: { ...process.env, ...env } });
 test(${JSON.stringify(name)}, () => {
-  const env = { MILK_STORE: join(mkdtempSync(join(tmpdir(), "milk-")), "s.json") };
+  const env = { MILK_STORE: "milk-" + process.pid + ".json" };
   ${body}
 });
 `;
 
 /**
- * Writes the run and returns { dir, repo, run, write(run) }. Options: merges (0-2, default 2), approveWrongHead,
- * sharedTask (sharing in milestone 1), dirtyStart (a planned file already at the start).
+ * Writes the run and returns { dir, repo, run, write(run) }. Its folder is removed when the test `t` ends. Options:
+ * merges (0-2, default 2), approveWrongHead, sharedTask (sharing in milestone 1), dirtyStart (a planned file already
+ * at the start).
  */
-export function makeRun({ merges = 2, approveWrongHead = false, sharedTask = false, dirtyStart = false } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), "mvp-run-"));
+export function makeRun(t, { merges = 2, approveWrongHead = false, sharedTask = false, dirtyStart = false } = {}) {
+  const dir = tempDir(t, "mvp-run-");
   const repo = join(dir, "repo");
   mkdirSync(repo);
   git(repo, "init", "-q", "-b", "main");

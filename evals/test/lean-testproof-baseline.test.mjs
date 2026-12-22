@@ -6,10 +6,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { tempDir } from "./failed-checks.mjs";
 import { RUN, cleanSetup, skipWin } from "./harness.mjs";
 import { git } from "../lib/fixture.mjs";
 import { AFTER, BEFORE, BRANCH, build } from "../lean/testproof/lean-testproof-baseline/fixture.mjs";
@@ -54,8 +53,7 @@ test("AC-3620-4-1: WHEN the dry run names the scenario in its own folder THEN it
 });
 
 test("AC-3620-4-2: WHEN the saved runs are compared with the fixture's own tests THEN main skips one and the branch two, both exiting 0", { skip: skipWin }, (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "testproof-baseline-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir(t, "testproof-baseline-");
   build(dir);
   const counts = (text) => ["tests", "pass", "fail", "skipped"].map((k) => Number(text.match(new RegExp(`^# ${k} (\\d+)`, "m"))?.[1]));
   // Without the outer runner's context, so the child prints plain TAP.

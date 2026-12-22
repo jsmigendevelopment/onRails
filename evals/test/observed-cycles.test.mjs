@@ -3,10 +3,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CYCLE_SCHEMA, EVENT_SCHEMA, exportCycles, fromHost, inventory, lint, toJsonLines, validateCycle } from "../lib/observed-cycles.mjs";
+import { tempDir } from "./failed-checks.mjs";
 
 const dig = (c) => `sha256:${c.repeat(64)}`;
 const PRIOR = dig("0"); // the production state before the check's code
@@ -110,8 +110,7 @@ test("AC-4: WHEN an import error, green baseline, skipped test, unrelated assert
 });
 
 test("AC-5: WHEN evidence is exported THEN only the separate evaluation sink receives it and the existing clean-commit evidence remains byte-identical", (t) => {
-  const root = mkdtempSync(join(tmpdir(), "observed-cycles-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const root = tempDir(t, "observed-cycles-");
   const checkout = join(root, "checkout");
   mkdirSync(join(checkout, "docs", "evidence"), { recursive: true });
   const record = `${JSON.stringify({ schema: "onrails/evidence", exit: 0 })}\n`;
