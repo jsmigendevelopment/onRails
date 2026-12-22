@@ -44,6 +44,8 @@ desktop = true
 
 Agents call `node .claude/hooks/notify.mjs`. It also runs as the Claude Code notification hook, so permission prompts follow the same rules.
 
+In Codex it also runs as the Stop hook, async, so it only sends the ping. onRails enforces nothing on Stop or SubagentStop: a run that answers in a fixed JSON schema can end its turn past a blocking Stop hook, so every required check is a PreToolUse hook instead (#4167). `cli/test/stop-hooks.test.mjs` fails if a Stop or SubagentStop hook ever does more than notify.
+
 ## 📋 The board
 
 One page per project, `~/.onrails/boards/<project>.md`. Keep it open instead of watching threads.
