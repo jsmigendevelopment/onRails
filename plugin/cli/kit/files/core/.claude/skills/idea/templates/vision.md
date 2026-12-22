@@ -14,6 +14,7 @@
 ## What success looks like
 - In one month:
 - In one year:
+- Proof:
 
 ## What this is NOT
 
