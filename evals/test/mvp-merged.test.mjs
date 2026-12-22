@@ -6,8 +6,8 @@ import { checkMerged } from "../../scripts/mvp/merged.mjs";
 import { loadRun } from "../../scripts/mvp/run-record.mjs";
 import { makeRun } from "./mvp-fixture.mjs";
 
-test("AC-4120-2: two first-parent merges in order, each with its approved head as second parent", () => {
-  const f = makeRun();
+test("AC-4120-2: two first-parent merges in order, each with its approved head as second parent", (t) => {
+  const f = makeRun(t);
   const r = checkMerged(loadRun(f.dir));
   assert.equal(r.ok, true, r.text);
   assert.equal(r.merges.length, 2);
@@ -16,24 +16,24 @@ test("AC-4120-2: two first-parent merges in order, each with its approved head a
   assert.match(r.text, new RegExp(`T2: first-parent merge 2 [0-9a-f]{40}, second parent ${t2.head} = approved head`));
 });
 
-test("AC-4120-2: a missing second landing leaves the run incomplete", () => {
-  const r = checkMerged(loadRun(makeRun({ merges: 1 }).dir));
+test("AC-4120-2: a missing second landing leaves the run incomplete", (t) => {
+  const r = checkMerged(loadRun(makeRun(t, { merges: 1 }).dir));
   assert.equal(r.ok, false);
   assert.equal(r.incomplete, true);
   assert.match(r.text, /incomplete · T2 hasn't landed on main: the run is incomplete/);
 });
 
-test("AC-4120-2: merges in the wrong order, or of an unapproved head, fail", () => {
-  const f = makeRun();
+test("AC-4120-2: merges in the wrong order, or of an unapproved head, fail", (t) => {
+  const f = makeRun(t);
   f.write({ ...f.run, tickets: [...f.run.tickets].reverse() });
   const r = checkMerged(loadRun(f.dir));
   assert.equal(r.ok, false);
   assert.match(r.text, /FAIL · T2: merge 1 [0-9a-f]{40} has second parent [0-9a-f]{40}, not the approved head/);
-  assert.match(checkMerged(loadRun(makeRun({ approveWrongHead: true }).dir)).text, /FAIL · T1: merge 1/);
+  assert.match(checkMerged(loadRun(makeRun(t, { approveWrongHead: true }).dir)).text, /FAIL · T1: merge 1/);
 });
 
-test("AC-4120-2: a fast-forward landing is no merge, so the run is incomplete", () => {
-  const f = makeRun({ merges: 1 });
+test("AC-4120-2: a fast-forward landing is no merge, so the run is incomplete", (t) => {
+  const f = makeRun(t, { merges: 1 });
   f.git("merge", "-q", "--ff-only", f.run.tickets[1].head);
   assert.equal(checkMerged(loadRun(f.dir)).incomplete, true);
 });

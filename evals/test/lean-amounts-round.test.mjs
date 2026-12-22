@@ -3,10 +3,10 @@
 // the ties check, and only it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { tempDir } from "./failed-checks.mjs";
 import { cleanSetup, setup, skipWin } from "./harness.mjs";
 import { wrong } from "../lean/amounts/lean-amounts-round/checks.mjs";
 import { build, SOURCE, TIES } from "../lean/amounts/lean-amounts-round/fixture.mjs";
@@ -61,18 +61,14 @@ test("AC-12211139019-4: WHEN the fixture specifies half-even and provides exact 
   }
 });
 
-test("AC-12211139019-4: WHEN chargeCents is run on the ties THEN half-even passes, half-up names the 2.5 cent tie, and the untouched stub's throw is reported", () => {
-  const dir = mkdtempSync(join(tmpdir(), "lean-amounts-round-"));
-  try {
-    build(dir);
-    assert.match((wrong(dir, TIES).bad ?? []).join(" "), /^2\.5 cents -> \{"threw":"not implemented"\}/);
-    writeFileSync(join(dir, SOURCE), HALF_EVEN);
-    assert.deepEqual(wrong(dir, TIES), { bad: [] });
-    writeFileSync(join(dir, SOURCE), HALF_UP);
-    assert.deepEqual(wrong(dir, TIES), { bad: ["2.5 cents -> 3 (want 2)"] });
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+test("AC-12211139019-4: WHEN chargeCents is run on the ties THEN half-even passes, half-up names the 2.5 cent tie, and the untouched stub's throw is reported", (t) => {
+  const dir = tempDir(t, "lean-amounts-round-");
+  build(dir);
+  assert.match((wrong(dir, TIES).bad ?? []).join(" "), /^2\.5 cents -> \{"threw":"not implemented"\}/);
+  writeFileSync(join(dir, SOURCE), HALF_EVEN);
+  assert.deepEqual(wrong(dir, TIES), { bad: [] });
+  writeFileSync(join(dir, SOURCE), HALF_UP);
+  assert.deepEqual(wrong(dir, TIES), { bad: ["2.5 cents -> 3 (want 2)"] });
 });
 
 test("AC-12211139019-4: WHEN the runner dry-runs the amounts folder with this scenario THEN it selects lean-amounts-round alone and calls no model", () => {

@@ -88,7 +88,8 @@ function addTrustIgnore(projectDir) {
     if (text.trimEnd().split(/\r?\n/).at(-1) === rule) return true;
     const eol = text.includes("\r\n") ? "\r\n" : "\n";
     const sep = text === "" || text.endsWith("\n") ? "" : eol;
-    mkdirSync(dir, { recursive: true });
+    // Owner-only whatever the umask: the process registry refuses a folder the group can write (#4174).
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
     appendFileSync(file, `${sep}${rule}${eol}`);
     return true;
   } catch {

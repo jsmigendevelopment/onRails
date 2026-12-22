@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, symlinkSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { init } from "../src/init.mjs";
@@ -27,12 +27,12 @@ function commitFixture(dir, paths) {
   git(dir, ["update-ref", "HEAD", id]);
 }
 
-function project({ path = IGNORE, content = INIT_IGNORE, freshInit = false, link = false, extra = false } = {}) {
+function project({ path = IGNORE, content = INIT_IGNORE, freshInit = false, link = false, extra = false, premade = true } = {}) {
   const sys = fakeSys({ platform: process.platform });
   sys.git = realSys({ run: (cmd, args, options) => spawnSync(cmd, args, { ...options, env: safeEnv(), stdio: ["ignore", "pipe", "pipe"] }) }).git;
   const dir = sys.cwd;
   git(dir, ["init", "-q"]);
-  mkdirSync(join(dir, path.split("/")[0]), { mode: 0o700 });
+  if (premade) mkdirSync(join(dir, path.split("/")[0]), { mode: 0o700 });
   if (freshInit) assert.equal(init(dir, { home: sys.home, log: logger() }), 0);
   else if (link) {
     put(dir, "target", INIT_IGNORE);
@@ -60,6 +60,14 @@ test("AC-1017-1: start accepts the exact committed and on-disk ignore from init"
   assert.equal(existsSync(join(sys.cwd, ".onrails/procs.json")), true);
   assert.equal(read(sys.cwd, IGNORE), INIT_IGNORE, "starting must preserve the tracked bytes");
   assert.equal((await run(sys, ["stop", "mine"])).code, 0);
+});
+
+test("#4174: WHEN init makes .onrails under a umask that lets the group write THEN start accepts the folder", { skip: process.platform === "win32" }, async () => {
+  let sys, umask = process.umask(0o002);
+  try { sys = project({ freshInit: true, premade: false }); } finally { process.umask(umask); }
+  assert.equal(statSync(join(sys.cwd, ".onrails")).mode & 0o777, 0o700);
+  const started = await startDev(sys);
+  assert.equal(started.code, 0, started.out);
 });
 
 const cases = {
