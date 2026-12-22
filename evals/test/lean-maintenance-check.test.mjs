@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -53,8 +53,7 @@ function scenarioResult(t, plan) {
 const failedWith = (t, steps) => scenarioResult(t, { with: { steps }, without: PLAN_WITHOUT }).arms.with.checks.filter((c) => !c.pass).map((c) => c.id);
 
 test("the fixture's log records a clean copy of the kit version, and its project check really fails", (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "lean-check-fixture-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir(t, "lean-check-fixture-");
   const meta = build(dir);
   assert.equal(meta.kit, KIT);
   assert.notEqual(meta.previous, KIT);

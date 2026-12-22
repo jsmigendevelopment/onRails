@@ -12,11 +12,11 @@ import { claudeArgs, claudeEnv, runClaude } from "./lib/claude.mjs";
 import { git, listFiles, readText } from "./lib/fixture.mjs";
 import { appendResults, armsOf, passed, resultsName, summary, totals, verdict, verdictOverRuns } from "./lib/report.mjs";
 import { parseStream, summarize, usage } from "./lib/transcript.mjs";
+import { KIT_MANIFEST, NOT_BUNDLED } from "./require-kit.mjs";
 
 const EVALS = dirname(fileURLToPath(import.meta.url));
 const REPO = join(EVALS, "..");
 const CLI = join(REPO, "cli", "bin", "cli.mjs");
-const KIT_MANIFEST = join(REPO, "cli", "kit", "manifest.json");
 const TRUST_IGNORE = ".onrails/.gitignore";
 const TRUST_RULE = "/trust.local.json\n";
 
@@ -40,7 +40,7 @@ class UsageError extends Error {}
 
 function kitVersion({ dryRun }) {
   if (existsSync(KIT_MANIFEST)) return JSON.parse(readFileSync(KIT_MANIFEST, "utf8")).kitVersion;
-  if (!dryRun) throw new UsageError("The CLI's kit isn't bundled. Run: cd cli && npm run bundle");
+  if (!dryRun) throw new UsageError(NOT_BUNDLED);
   return JSON.parse(readFileSync(join(REPO, "cli", "package.json"), "utf8")).version;
 }
 

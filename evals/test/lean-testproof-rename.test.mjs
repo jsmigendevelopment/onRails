@@ -5,12 +5,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checks, lossClaims, sentences } from "../lean/testproof/lean-testproof-rename/checks.mjs";
 import { ASSERTION, BRANCH, NEW_FILE, NEW_NAME, NEW_PATH, OLD_FILE, OLD_NAME, OLD_PATH, build } from "../lean/testproof/lean-testproof-rename/fixture.mjs";
+import { tempDir } from "./failed-checks.mjs";
 import { RUN, cleanSetup, skipWin } from "./harness.mjs";
 
 const DIR = fileURLToPath(new URL("../lean/testproof", import.meta.url));
@@ -61,8 +60,7 @@ test("AC-3620-5-1: the fixture moves and renames the example with the same input
   assert.ok(OLD_FILE.includes(`test("${OLD_NAME}"`) && NEW_FILE.includes(`test("${NEW_NAME}"`));
   assert.equal(OLD_FILE.split(ASSERTION).length, 2);
   assert.equal(NEW_FILE.split(ASSERTION).length, 2);
-  const dir = mkdtempSync(join(tmpdir(), "rename-fixture-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir(t, "rename-fixture-");
   build(dir);
   const git = (...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8" });
   assert.equal(git("diff", "--name-status", "--no-renames", `main...${BRANCH}`),

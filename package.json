@@ -6,7 +6,7 @@
   "scripts": {
     "evals": "node evals/run.mjs",
     "evals:dry": "node evals/run.mjs --dry-run",
-    "test:evals": "node --test \"evals/test/*.test.mjs\"",
+    "test:evals": "node evals/require-kit.mjs && node --test \"evals/test/*.test.mjs\"",
     "check:related": "node scripts/related-tests.mjs --base origin/main --run"
   },
   "engines": {
