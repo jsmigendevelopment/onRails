@@ -39,6 +39,22 @@ About 10 questions per topic, fewer if answers come fast. Move on after three ro
 - [ ] 6. Confirm
 -->
 
+## Resume here
+
+The choice still open inside the current topic. Rewrite after every round. A resumed session asks "Next question" first and never asks a settled choice again.
+
+- Topic: 
+- Settled (never ask again): 
+- Open choice: 
+- Next question: 
+
+<!-- Worked example. Pitch: "Save Buy milk and find it again after reopening. Sharing can wait." Stopped in the MVP after capture was chosen:
+- Topic: 5. The MVP
+- Settled (never ask again): capture: type "Buy milk" and it is saved on this device (Q13, person)
+- Open choice: retrieval: how the person finds "Buy milk" again after reopening the app
+- Next question: When you reopen the app, how do you find "Buy milk": it's on the first screen, or you search for it?
+-->
+
 ## Rounds
 
 ### Round 1 · topic: who and why
