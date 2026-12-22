@@ -32,7 +32,9 @@ The prompts cover the riskiest cuts: "test it by hand" left `test-by-hand-as-the
 Since Codex CLI 0.176.0 (2026-12-10), the model's first skill list shows only each skill's name and location, not its description. `codex.mjs` checks that onRails skills still get picked there.
 
 - `codex-pairs.json` names ten prompts from `prompts.json`. Each runs twice at the same effort: as written (unnamed), and with `Use the <skill> skill.` in front (named).
-- A run's pick is the first `.agents/skills/<name>/SKILL.md` its commands open. A skill only named in the model's text doesn't count.
+- A run records every `.agents/skills/<name>/SKILL.md` its commands open, in order, and the result file keeps that list (`opened`), so a scoring change needs no new runs. A skill only named in the model's text doesn't count.
+- The pick is the first opened skill that `AGENTS.md` doesn't tell every session to open. Every session opens `ask` first, so `ask` counts only when it is the expected skill (#4171).
+- A run is right, a miss (no pick), wrong, or late: a wrong pick first and the right skill opened after it. Late is not a miss.
 - The check passes when unnamed runs pick the right skill as often as named ones, or when the `## Skills` table in `AGENTS.md` names every skill an unnamed run missed. The result records the Codex version and the effort, or it fails.
 
 ```bash
