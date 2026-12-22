@@ -26,3 +26,20 @@ node evals/skill-triggers/selector.mjs score before.json now.json    # exit 0 = 
 The picks are in `runs/`. The two models differ only on `t18` (Stripe "invalid API key"): Sonnet picks `secrets` and Haiku picks `diagnose`. Both are accepted, and each model made the same pick before and after.
 
 The prompts cover the riskiest cuts: "test it by hand" left `test-by-hand-as-the-user` (`t17`), "or a brief that says use the build skill" left `build` (`t05`), and "a blocker" left `ask` (`t14` to `t16`). Each one still picks the same skill.
+
+## Codex pairs (#4166)
+
+Since Codex CLI 0.176.0 (2026-12-10), the model's first skill list shows only each skill's name and location, not its description. `codex.mjs` checks that onRails skills still get picked there.
+
+- `codex-pairs.json` names ten prompts from `prompts.json`. Each runs twice at the same effort: as written (unnamed), and with `Use the <skill> skill.` in front (named).
+- A run's pick is the first `.agents/skills/<name>/SKILL.md` its commands open. A skill only named in the model's text doesn't count.
+- The check passes when unnamed runs pick the right skill as often as named ones, or when the `## Skills` table in `AGENTS.md` names every skill an unnamed run missed. The result records the Codex version and the effort, or it fails.
+
+```bash
+node evals/skill-triggers/codex.mjs run --effort medium      # opt-in: 20 `codex exec` runs on your Codex login
+node evals/skill-triggers/codex.mjs score evals/skill-triggers/runs/<date>-codex-<version>.json
+```
+
+Where unnamed runs miss, add one short row per missed skill to the `AGENTS.md` Skills table (and its kit copy, `plugin/cli/kit/files/core/AGENTS.md`), then score again. Don't lengthen the skills. Claude Code still lists descriptions, so nothing changes there.
+
+`evals/test/skill-triggers-codex.test.mjs` covers the pairs, reading a pick from a transcript, and the scoring offline (AC-4166-1 to AC-4166-4). No Codex run is saved yet.

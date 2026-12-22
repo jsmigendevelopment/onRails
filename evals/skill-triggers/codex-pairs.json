@@ -1,0 +1,4 @@
+{
+  "note": "#4166: ten prompts from prompts.json. Each runs twice in Codex at the same effort: as written, and with 'Use the <first expected skill> skill.' in front.",
+  "pairs": ["t01", "t03", "t04", "t08", "t09", "t12", "t14", "t16", "t17", "t18"]
+}
