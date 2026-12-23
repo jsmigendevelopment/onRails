@@ -1,0 +1,1 @@
+{"v":1,"issue":4178,"command":"node --test cli/test/mvp-pitch-ticket.test.mjs cli/test/plan-passes.test.mjs","exit_code":0,"seconds":0.996,"sha":"0cddcfe88e958239369d07c5f4138b7dd8d32924","artifacts":{},"at":"2026-12-23T02:36:48.141Z","tool":"evidence.mjs 1"}
