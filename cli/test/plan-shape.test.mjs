@@ -38,3 +38,11 @@ test("task checks run at the milestone pass, including a missing goal and an emp
   const errors = passes(plan, 4).errors.join(" ");
   for (const word of ["first", "action", "share", "empty"]) assert.ok(errors.includes(word), errors);
 });
+
+test("both planning reports return missing user testing to the planner", () => {
+  const r = checkPlan(draft);
+  assert.deepEqual(r.errors, []);
+  for (const result of [r, passes({tasks: []}, 4)]) {
+    assert.ok(result.returnToCTO.some(w => w.includes("Test as a user")));
+  }
+});

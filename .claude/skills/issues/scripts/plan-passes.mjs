@@ -10,7 +10,7 @@
 // 5 review: every finding names the pass that owns it; the plan loops back to the earliest one.
 // Prints a JSON report ({ ok, errors, warnings, lanes, serialize, loopBack }) on stdout.
 // Exit 0: the plan passes. 1: errors (listed in the report). 2: usage, or the file can't be read as JSON.
-import { shapeErrors } from "../../pyramid/scripts/plan-shape.mjs";
+import { shapeErrors, conceptWarnings } from "../../pyramid/scripts/plan-shape.mjs";
 import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { HOT_SPOTS } from "../../coordinate/scripts/overlap.mjs";
@@ -173,6 +173,7 @@ export function checkPlan(plan, pass) {
   }
   if (pass >= 4) checkMilestones(plan, ids, errors, warnings);
   if (pass >= 5) report.loopBack = checkReview(plan, errors);
+  if (pass >= 4) report.returnToCTO = conceptWarnings(plan);
   report.ok = errors.length === 0;
   return report;
 }
@@ -193,6 +194,7 @@ function main(argv) {
     return 2;
   }
   const report = checkPlan(plan ?? {}, pass);
+  report.warnings.push(...(report.returnToCTO ?? []));
   process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
   return report.ok ? 0 : 1;
 }
