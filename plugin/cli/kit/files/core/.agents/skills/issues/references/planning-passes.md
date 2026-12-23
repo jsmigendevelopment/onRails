@@ -23,7 +23,7 @@ It checks every pass up to the one named and prints a JSON report. Exit 0: go to
 
 **0. Context.** Gather what already exists, so nothing is planned twice: what's live, what's already planned (open issues, milestones), what's in development (open pull requests, active slices) and what's coming up (queued, ready). Write each as a `context.existing` item with its `ref`, `title`, `state` (`live`, `planned`, `in-flight` or `queued`) and the `files` it changes. Check the library first (`AGENTS.md` rule 2).
 
-**1. What.** Small, scoped tasks. Each has an `id`, `title`, `what` and its acceptance `checks`, nothing else. No ordering yet. The script fails a task with no checks, and a title that repeats another task or a context item.
+**1. What.** Small, scoped tasks. Start from the person's Try it line, and keep the job in one task when it fits. Each has an `id`, `title`, `what` and its acceptance `checks`, nothing else. No ordering yet. For each first-milestone check, ask: would Try it still work without this behavior? If so, leave it out of `checks` and name it as deferred in `what`, unless the person asked for it, or safety (such as not losing data that already exists), a contract or an existing guard requires it. The script fails a task with no checks, and a title that repeats another task or a context item.
 
 **2. Dependencies.** `blockedBy` per task: other task ids, or context refs. The script fails a cycle and an unknown id, and warns about an orphan (a task with no links at all) so you confirm it stands alone.
 
