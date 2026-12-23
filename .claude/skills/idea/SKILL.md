@@ -5,6 +5,8 @@ description: Use when the person has an idea for a new app, product or tool ("I 
 
 # /idea: from idea to a planned repo
 
+Read [the planning checklist](../pyramid/scripts/CHECKLIST.md) when drafting the roadmap. Send the named warnings in `returnToCTO` to the planner for the indicated step. They never pause builds or merges. In plan JSON, give each milestone a numeric `stage`, put references in `evidence` under checklist IDs, and put one-line reasons under stage numbers in `skippedStages`. In Markdown use a Stage column and lines such as `Evidence grill: decision 12` or `Skip stage 4: command line only`. A mention shows intent. Verify the result separately.
+
 Plan milestones in build order. Name the usable action or release and start its outcome with “When this is done, Jay can …”. Map each goal to a milestone with real work. Slice by what a person does end to end, such as watching a video or buying access. Public, studio, admin, a repository or an API alone cannot be a slice. Start each milestone with “Tracer bullet: ” on the thinnest real issue through the system. Widen that path in later issues. Check the pyramid and pass 4 before filing.
 
 Run the steps in order. Don't write app code before step 10 unless the person says so. Save to files after every step, so a break or a new session loses nothing.

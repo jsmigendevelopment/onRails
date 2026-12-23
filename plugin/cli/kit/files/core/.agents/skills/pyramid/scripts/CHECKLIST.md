@@ -1,0 +1,40 @@
+# Planning checklist
+Stage | ID | Concept | Suggested evidence in the plan or result | Return step | Match any (/) in each group (+) or use a structural check (@)
+- S1 | vision | Vision and feature list | Cite the original goals and mark proposed additions as suggestions | 1 | vision / source goals / owner request + feature list / requested features / suggestions
+- S1 | baseline | Live and planned work | Compare current use with open and in-progress work to avoid duplicates | 1 | live today / current behavior / already live + in progress / open issues / already planned
+- S1 | grill | Product and technical grill | Record answers or self-interview decisions and unresolved tradeoffs | 1 | grill / discovery interview / self interview
+- S1 | library | Library first | Cite prior decisions or a research folder before new research | 1 | library checked / research/ / decisions/
+- S1 | reuse | Open source first | Name alternatives or reusable components considered before custom work | 1 | open source / oss alternatives / reuse existing
+- S1 | research | Research and challenge decisions | Link research, alternatives, fact checks and the chosen tradeoff | 1 | research / competitor scan + fact check / tradeoff / decision record
+- S1 | focus | One useful first result | Identify the smallest usable job and separate later ideas | 2 | mvp / one job / first usable + later / non goals / out of scope
+- S1 | coverage | Whole product roadmap | Map every goal to work and order all stages through launch or explain skips | 2 | @coverage
+- S1 | outcome | Usable milestones | Check ordered milestones with a concrete user outcome for each | 2 | @outcome
+- S1 | tracer | Tracer bullet | Mark the first functional slice of each milestone and name its real action | 3 | @tracer
+- S1 | default-ui | Function before polish | Use default components for early work and defer held screens | 2 | default components / default look / default component library / stock ui
+- S1 | design | Modular design and contracts | Link the system structure, replaceable dependencies and interface or data flow | 3 | architecture / component tree / modules / dependency injection + contract / openapi / data flow / interfaces
+- S1 | config | Config-driven product | Locate typed settings and useful defaults with overrides or opt-out | 3 | typed config / config driven / config schema + defaults / overrides / opt out
+- S1 | workflow | Configurable pipeline | Reference the pipeline config with editable steps, roles and checks | 2 | pipeline.yaml / pipeline config / workflow config
+- S1 | scripts | Script before AI | Identify deterministic automation and where judgment remains | 2 | deterministic / scripted / script first / by script
+- S1 | critique | Iterate and review the plan | Link plan checks, independent critique and revisions | 3 | plan review / second opinion / plan check / review the plan
+- S2 | slices | Vertical slices | Check that each feature describes a user action across layers | 3 | @slices
+- S2 | children | Bite-sized sub-issues | Link features to small children in the next two milestones and replenish ahead | 4 | @children
+- S2 | accept | Acceptance and scope | Give each piece an observable result and the files it may change | 4 | @accept
+- S2 | ready | Parallel ready work | Count 40 independent ready pieces per app after dependencies and shared files | 5 | @ready
+- S2 | proofs | Code never waits for tests | Put live, host and device proofs last with no dependants | 5 | @proofs
+- S2 | filing | Reversible filing | Link the dry run, deduplication and undo record for filed work | 4 | dry run / filing preview + undo / rollback
+- S2 | loop | Automated build loop | Show pickup after prerequisite merges, refill and stalled work recovery | 5 | build loop / auto dispatch / automatic pickup / automated build
+- S2 | red | Failing test first | Record a failure, the fix and a passing rerun on the change | 4 | failing test / red green / test first / reproduce the failure
+- S2 | merge | Merge closes the issue | Link each child to its own branch and closing merge, then close the finished parent | 4 | branch + closes / close issue / auto close + merge / merged
+- S2 | audit | Merge first and fix after | Keep private review and periodic audits off the merge path and route fixes | 5 | merge first / review after merge / post merge + audit / fix now / fix forward
+- S2 | user-test | Test as a user | Exercise a real journey in the browser or client and check the visible result | 4 | test as a user / as a user would / browser test / user journey / use it like a user
+- S2 | proof | Verify the actual result | Identify the revision and observed result, reuse matching proof and flag skips | 4 | revision / commit / sha + observed / receipt / actual result / test result
+- S2 | feedback | Tell the owner when testable | Record the latest integrated build, smoke test and how to try it | 5 | testable / how to try / ready to try
+- S2 | retro | Measure progress and run a retro | Record merges, stalls, repeated corrections and a follow-up check | 5 | retro / retrospective
+- S3 | connected | Connected and standalone | Demonstrate cross-app use and independent unattended operation | 3 | cross app / integration / connected + standalone / on its own / independently
+- S4 | wireframe | Iterate on wireframes | Identify the user task, layout and revised prototype | 2 | wireframe / wireframes
+- S4 | passes | Separate UI passes | Order wireframe, theme, structure and polish milestones after functional work | 2 | @passes
+- S4 | compare | Compare and fix each pass | Build, compare the result to the design, try the journey and correct differences | 3 | compare / visual diff + wireframe / wireframes / prototype + fix / fixes / correct
+- S5 | safety | Public readiness | Track outstanding pre-public security, rate limits and sign-up work to closure | 2 | pre public / security + limits / rate limiting + sign up / signup / registration
+- S5 | install | Documentation and install | Link instructions and a clean install check | 3 | docs / documentation / readme + install / installation
+- S6 | owner | Owner testing and fixes | Plan hands-on testing in the test environment and retest findings | 2 | owner testing / owner tests / personal testing / hands on testing + fixes / fix / retest
+- S7 | launch | Public launch | End with a public launch milestone and leave the release decision with the owner | 2 | @launch
