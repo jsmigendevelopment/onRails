@@ -1,6 +1,6 @@
 - S1 | vision | Vision and feature list | Cite the original goals and mark proposed additions as suggestions | 1 | vision / source goals / owner request + feature list / requested features / suggestions
 - S1 | baseline | Live and planned work | Compare current use with open and in-progress work to avoid duplicates | 1 | live today / current behavior / already live + in progress / open issues / already planned
-- S1 | grill | Product and technical grill | Record answers or self-interview decisions and unresolved tradeoffs | 1 | grill / discovery interview / self interview
+- S1 | grill | Product and technical grill | Reuse prior answers and record interview or self-grill decisions and tradeoffs | 1 | grill / discovery interview / self interview
 - S1 | library | Library first | Cite prior decisions or a research folder before new research | 1 | library checked / research/ / decisions/
 - S1 | reuse | Open source first | Link the stack map and decisions to reuse, extend or build | 1 | open source / oss alternatives / reuse existing / stack.yaml
 - S1 | research | Research and challenge decisions | Link research, alternatives, fact checks and the chosen tradeoff | 1 | research / competitor scan + fact check / tradeoff / decision record
@@ -22,19 +22,19 @@
 - S2 | ready | Parallel ready work | Count 40 independent ready pieces per app after dependencies and shared files | 5 | @ready
 - S2 | proofs | Code never waits for tests | Put live, host and device proofs last with no dependants | 5 | @proofs
 - S2 | filing | Reversible filing | Link the dry run, deduplication and undo record for filed work | 4 | dry run / filing preview + undo / rollback
-- S2 | loop | Automated build loop | Show pickup after prerequisite merges, refill and stalled work recovery | 5 | build loop / auto dispatch / automatic pickup / automated build
+- S2 | loop | Automated build loop | Show automatic pickup after merges, cloud routing, refill and stalled work recovery | 5 | build loop / auto dispatch / automatic pickup / automated build
 - S2 | red | Failing test first | Record a failure, the fix and a passing rerun on the change | 4 | failing test / red green / test first / reproduce the failure
 - S2 | merge | Merge closes the issue | Link each child to its own branch and closing merge, then close the finished parent | 4 | branch + closes / close issue / auto close + merge / merged
 - S2 | audit | Merge first and fix after | Keep private review and periodic audits off the merge path and route fixes | 5 | merge first / review after merge / post merge + audit / fix now / fix forward
-- S2 | user-test | Test as a user | Exercise a real journey in the browser or client and check the visible result | 4 | test as a user / as a user would / browser test / user journey / use it like a user
+- S2 | user-test | Test as a user | Exercise a real journey in the browser or client and check the visible result | 4 | test as a user / as a user / as a user would / browser test / user journey / use it like a user
 - S2 | proof | Verify the actual result | Identify the revision and observed result, reuse matching proof and flag skips | 4 | revision / commit / sha + observed / receipt / actual result / test result
 - S2 | feedback | Tell the owner when testable | Record the latest integrated build, smoke test and how to try it | 5 | testable / how to try / ready to try
-- S2 | retro | Measure progress and run a retro | Record merges, stalls, repeated corrections and a follow-up check | 5 | retro / retrospective
+- S2 | retro | Measure progress and run a retro | Record merges, time saved, stalls, repeated corrections and follow-up checks | 5 | retro / retrospective
 - S3 | connected | Connected and standalone | Demonstrate cross-app use and independent unattended operation | 3 | cross app / integration / connected + standalone / on its own / independently
 - S4 | wireframe | Iterate on wireframes | Identify the user task, layout and revised prototype | 2 | wireframe / wireframes
 - S4 | passes | Separate UI passes | Order wireframe, theme, structure and polish milestones after functional work | 2 | @passes
 - S4 | compare | Compare and fix each pass | Build, compare the result to the design, try the journey and correct differences | 3 | compare / visual diff + wireframe / wireframes / prototype + fix / fixes / correct
 - S5 | safety | Public readiness | Track outstanding pre-public security, rate limits and sign-up work to closure | 2 | pre public / security + limits / rate limiting + sign up / signup / registration
 - S5 | install | Documentation and install | Link instructions and a clean install check | 3 | docs / documentation / readme + install / installation
-- S6 | owner | Owner testing and fixes | Plan hands-on testing in the test environment and retest findings | 2 | owner testing / owner tests / personal testing / hands on testing + fixes / fix / retest
+- S6 | owner | Owner testing and fixes | Plan hands-on testing in the test environment and retest findings | 2 | owner testing / owner tests / personal testing / hands on testing / private trial + fixes / fix / retest
 - S7 | launch | Public launch | End with a public launch milestone and leave the release decision with the owner | 2 | @launch
