@@ -1,0 +1,2 @@
+{"v":1,"issue":4178,"command":"node --test cli/test/plan-passes.test.mjs","exit_code":0,"seconds":0.475,"sha":"4e06385e511fed26fffeb5572e709d05a58320ab","artifacts":{},"at":"2026-12-23T02:26:51.500Z","tool":"evidence.mjs 1"}
+{"v":1,"issue":4178,"command":"npm --prefix cli run bundle:check","exit_code":0,"seconds":0.233,"sha":"4e06385e511fed26fffeb5572e709d05a58320ab","artifacts":{},"at":"2026-12-23T02:26:51.868Z","tool":"evidence.mjs 1"}
