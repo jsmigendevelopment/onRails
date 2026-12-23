@@ -58,3 +58,10 @@ test("the design package and diagrams are distinct evidence", () => {
   p.notes += " and C4 from arch.yaml";
   assert.ok(!gaps(p).includes("diagrams"));
 });
+test("trying the product as a user and a private owner trial are different checks", () => {
+  const plan = {notes: "Open the app and use it as a user"};
+  assert.ok(!gaps(plan).includes("user-test"));
+  assert.ok(gaps(plan).includes("owner"));
+  plan.notes += ". Schedule a private trial and fix each finding.";
+  assert.ok(!gaps(plan).includes("owner"));
+});
