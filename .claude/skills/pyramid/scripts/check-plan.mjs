@@ -101,7 +101,7 @@ function stepsOf(table) {
     const size = c.size.match(SIZE);
     const list = (cell) => (cell ?? "").split(/[,;]/).map((s) => s.trim()).filter(Boolean);
     return {
-      line: r.line, id: c["#"], name: c.step, slice: c.slice, tryIt: c["try it"],
+      line: r.line, id: c["#"], name: c.step, kind: c.kind, slice: c.slice, tryIt: c["try it"],
       size: size ? Number(size[1]) : null, reason: size?.[2] ?? "", lines: c.lines ?? null,
       after: c.after.replace(/\bpass\s*\d+/gi, " ").split(/[,\s]+/).map((s) => s.replace(/^#/, "")).filter(Boolean),
       afterPasses: [...c.after.matchAll(/\bpass\s*(\d+)/gi)].map((m) => Number(m[1])),
@@ -274,6 +274,12 @@ export function checkPlan(text, { perSlice = PER_SLICE } = {}) {
     if (!stepSlices.has(key(name))) problem("plan", `pass ${pass} has no step for the slice "${name}". Every slice the pass covers needs at least one step`);
   }
   const all = tables(text), helpers = { named, blank, steps, covered };
+  const proofs = new Set(steps.filter((s) => s.kind?.toLowerCase() === "proof-only").map((s) => s.id));
+  for (const step of steps) {
+    for (const id of step.after) {
+      if (proofs.has(id)) problem(`step ${step.id}`, `waits on proof-only step ${id}. Put only code prerequisites in After.`);
+    }
+  }
   checkGraph(steps, pass, problem, warn);
   const mustHaves = checkMustHaves(all, helpers, problem, warn);
   checkJourneys(all, helpers, warn);

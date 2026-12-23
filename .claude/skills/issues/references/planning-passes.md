@@ -25,7 +25,9 @@ It checks every pass up to the one named and prints a JSON report. Exit 0: go to
 
 **1. What.** Small, scoped tasks. Start from the person's Try it line, and keep the job in one task when it fits. Each has an `id`, `title`, `what` and its acceptance `checks`, nothing else. No ordering yet. For each first-milestone check, ask: would Try it still work without this behavior? If so, leave it out of `checks` and name it as deferred in `what`, unless the person asked for it, or safety (such as not losing data that already exists), a contract or an existing guard requires it. The script fails a task with no checks, and a title that repeats another task or a context item.
 
-**2. Dependencies.** `blockedBy` per task: other task ids, or context refs. The script fails a cycle and an unknown id, and warns about an orphan (a task with no links at all) so you confirm it stands alone.
+Start code as soon as the code it needs has merged. Give each live, device or host proof its own last step. Nothing waits on that step. Mark it `"kind": "proof-only"` in tasks and existing records. It can have empty `files` and zero changed lines. Keep writing test code in the build.
+
+**2. Dependencies.** `blockedBy` per task: other task ids, or context refs. The script rejects a dependency on a proof-only step, a cycle or an unknown id, and warns about an orphan (a task with no links at all) so you confirm it stands alone.
 
 **3. Files and overlap.** The `files` each task creates or touches. The script computes the lanes: tasks that share a file (or a folder holding it) are one lane, serialised in dependency order (`serialize` names each pair the plan must order), and the lanes run in parallel. Shared hot spots, such as `AGENTS.md` and decision files, don't make a lane. A file that planned, queued or in-flight work also changes fails until the task lists that ref in `blockedBy`.
 
@@ -33,4 +35,4 @@ It checks every pass up to the one named and prints a JSON report. Exit 0: go to
 
 **5. Review.** A fresh reader looks for gaps, duplicates, oversized tasks and anything already live, and writes each finding to `review` with the pass that owns it. Any finding fails the check, and `loopBack` names the earliest pass to rerun. Clear `review` once the passes are fixed.
 
-**6. File.** Once pass 5 exits 0, write each task as an issue (steps 4 to 12 above): its checks, its `blockedBy` as "Blocks start" lines both ways, its files as the Modules line, its milestone and priority as labels. Keep the plan file as the record of what was filed.
+**6. File.** Once pass 5 exits 0, write each task as an issue (steps 4 to 12 above): its checks, its `blockedBy` as "Blocks start" on the consumer and "Related" on the input, `Kind: proof-only` for an observation, its files as the Modules line, its milestone and priority as labels. Keep the plan file as the record of what was filed.

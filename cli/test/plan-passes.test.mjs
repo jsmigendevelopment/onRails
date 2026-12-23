@@ -117,3 +117,24 @@ test("AC-3230-6: WHEN the CTO plans in passes THEN the issues skill names the pa
   assert.match(ref, /plan-passes\.mjs --pass/);
   assert.equal(read(".claude/skills/issues/scripts/plan-passes.mjs"), read(".agents/skills/issues/scripts/plan-passes.mjs"));
 });
+
+test("host observation cannot hold the send, but subscribing still requires the send", () => {
+  const marker = task("16b", { kind: "proof-only", title: "Witness a hosted marker" });
+  const send = task("17", { title: "Persist a send", blockedBy: ["16b"] });
+  const subscribe = task("18a", { blockedBy: ["17"] });
+  const broken = checkPlan(plan([marker, send, subscribe]), 2);
+  assert.match(broken.errors.join("\n"), /17.*proof-only.*16b/);
+  const fixed = checkPlan(plan([{ ...send, blockedBy: [] }, subscribe, { ...marker, blockedBy: ["18a"] }]), 5);
+  assert.equal(fixed.ok, true, fixed.errors.join("\n"));
+  const existing = [{ ref: "#9", kind: "proof-only", title: "Time an installed notification" }];
+  assert.match(checkPlan(plan([task("20b", { kind: "proof-only", blockedBy: ["#9"] })], { context: { existing } }), 2)
+    .errors.join("\n"), /20b.*proof-only.*#9/);
+});
+
+test("an observation needs no invented code change or place in a build lane", () => {
+  const code = task("18b");
+  const proof = task("18c", { kind: "proof-only", blockedBy: ["18b"], files: [], size: 0 });
+  const report = checkPlan(plan([code, proof]), 5);
+  assert.deepEqual(report.errors, []);
+  assert.deepEqual(report.lanes, [["18b"]]);
+});

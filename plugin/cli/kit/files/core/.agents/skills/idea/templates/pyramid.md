@@ -55,7 +55,8 @@ Pass 1 done = **MVP reached.** Pass 3 done = **v1 ready on the test site.** Neit
      Try it: what the person does on the test site and sees. No try line, no step.
      Size: issue complexity, 1 to 10; 4 or under is thin. A 5 to 7 says why it can't be cut: "5 · <reason>", at most one step in three.
      Lines: the pull request's changed lines, minus generated files, lockfiles and test fixtures: "about 300 lines". Under 1,000, or cut again; a change that can't be split: "exception: <reason>". The issue's Size line copies it.
-     After: step numbers that must merge first; empty when none; never a later pass.
+     After lists only code inputs. Start as soon as they merge. Leave it empty when there are none.
+     Add a Kind column for plans with live, device or host proof. Give each proof its own last row marked proof-only. Nothing waits on it.
      Needs and Makes (optional): what the step uses and adds for later steps. A need no earlier step makes gets a warning.
      Check it: node .agents/skills/pyramid/scripts/check-plan.mjs docs/pyramid.md -->
 
@@ -65,14 +66,14 @@ Pass 1 done = **MVP reached.** Pass 3 done = **v1 ready on the test site.** Neit
 
 ## Done means
 
-A step is done when all of this is true:
+Record completion separately from build order. A merged code input releases its consumers immediately. A build step is done when all of this is true:
 
 - every `auto` acceptance check has a passing test that carries its ID;
 - the checks passed on the merged head commit (`coordinate` step 6.1) and on main after the merge (step 8), and the lane's reviews passed on that same head commit;
 - it's merged to main, live on the test site, and the smoke test passed;
 - its try line is on the "To try" list in `docs/state.md`.
 
-A pass is done when every one of its steps is done.
+A pass is done when every one of its steps is done. Carry pending proof forward without delaying the next build.
 
 ## Gate record
 

@@ -50,11 +50,16 @@ export function checkWhat(plan, errors) {
 /** Pass 2: links name real tasks or context refs, and form no cycle. Returns the tasks in dependency order. */
 export function checkDependencies(plan, ids, errors, warnings) {
   const refs = new Set(list(plan.context?.existing).map((item) => item.ref));
+  const proofs = new Set(list(plan.context?.existing).filter((item) => item.kind === "proof-only").map((item) => item.ref));
+  for (const task of list(plan.tasks)) if (task?.kind === "proof-only") proofs.add(task.id);
   const after = new Map();
   for (const task of list(plan.tasks)) {
     if (!ids.has(task?.id)) continue;
     const deps = list(task.blockedBy);
-    for (const dep of deps) if (!ids.has(dep) && !refs.has(dep)) errors.push(`pass 2: ${task.id} is blocked by unknown ${dep}`);
+    for (const dep of deps) {
+      if (!ids.has(dep) && !refs.has(dep)) errors.push(`pass 2: ${task.id} is blocked by unknown ${dep}`);
+      if (proofs.has(dep)) errors.push(`pass 2: ${task.id} waits on proof-only ${dep}. List the code it needs instead.`);
+    }
     after.set(task.id, deps.filter((dep) => ids.has(dep)));
   }
   const linked = new Set([...after].flatMap(([id, deps]) => (deps.length ? [id, ...deps] : [])));
@@ -90,6 +95,7 @@ export function checkFiles(plan, { order, after }, errors) {
   const files = new Map();
   for (const task of list(plan.tasks)) {
     if (!after.has(task.id)) continue;
+    if (task.kind === "proof-only") continue; // Observations never reserve a build lane.
     const own = list(task.files).map(tidy).filter(Boolean);
     if (!own.length) errors.push(`pass 3: ${task.id} names no files`);
     files.set(task.id, own.filter((path) => !hot(path)));
@@ -110,7 +116,7 @@ export function checkFiles(plan, { order, after }, errors) {
   for (const id of ids) lanes.set(root(id), [...(lanes.get(root(id)) ?? []), id]);
   for (const task of list(plan.tasks)) {
     for (const item of list(plan.context?.existing)) {
-      if (!files.has(task.id) || !OPEN_WORK.has(item.state) || list(task.blockedBy).includes(item.ref)) continue;
+      if (item.kind === "proof-only" || !files.has(task.id) || !OPEN_WORK.has(item.state) || list(task.blockedBy).includes(item.ref)) continue;
       const clash = files.get(task.id).filter((p) => list(item.files).map(tidy).some((q) => collide(p, q)));
       if (clash.length) errors.push(`pass 3: ${task.id} touches ${clash.join(", ")}, which ${item.state} ${item.ref} also changes: add ${item.ref} to blockedBy`);
     }
@@ -127,7 +133,7 @@ export function checkMilestones(plan, ids, errors, warnings) {
     if (!Number.isInteger(task.milestone) || task.milestone < 1) errors.push(`pass 4: ${id} has no milestone (a whole number from 1)`);
     else milestone.set(id, task.milestone);
     if (!PRIORITIES.has(task.priority)) errors.push(`pass 4: ${id} priority must be p0, p1 or p2`);
-    if (!Number.isFinite(task.size) || task.size <= 0) errors.push(`pass 4: ${id} has no size (changed lines)`);
+    if (!Number.isFinite(task.size) || task.size < 0 || (task.size === 0 && task.kind !== "proof-only")) errors.push(`pass 4: ${id} has no size (changed lines)`);
     else if (task.size >= LIMIT) errors.push(`pass 4: ${id} is oversized (${task.size} lines, split at ${LIMIT})`);
     else if (task.size > PLAN_TARGET) warnings.push(`pass 4: ${id} plans ${task.size} lines, over ${PLAN_TARGET}`);
     if (!Number.isInteger(task.complexity) || task.complexity < 1 || task.complexity > 10) errors.push(`pass 4: ${id} complexity must be 1-10`);

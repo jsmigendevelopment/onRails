@@ -2,6 +2,8 @@
 
 Load this when you cut a pass into steps, when a step won't pass the thin test, or when the plan checker fails.
 
+Start each slice as soon as the code it needs has merged. Split each live, device or host proof into its own last step. Nothing waits on a proof. For example, build sending and receiving as soon as their code inputs land, then check delivery on a phone.
+
 ## The picture
 
 One slice, "the shared list", in pass 1. Cut by layer (schema, API, screen) and nothing can be tried until the last step. Cut by what a person can do instead:

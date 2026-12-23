@@ -113,3 +113,11 @@ test("AC-2362-3: the PM asks the CTO for ready MVP work and records the trigger 
   assert.match(handoff, /CTO planning seat.*deferred work the MVP needs.*small new issues labelled `status:ready`/);
   assert.match(status, /`ready` and `threshold`.*trigger timestamp.*handoff link/);
 });
+
+test("a sweep requests planning before the last approved build runs out, even with other open issues", () => {
+  const result = spawnSync(process.execPath, [script, "--lanes", "1", "--last-trigger", "never", "--dispatch"], {
+    env: safeEnv(), input: JSON.stringify({ approved: [17], proofs: [16], claim: [17] }), encoding: "utf8",
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), { ready: 1, threshold: 2, action: "request-planning" });
+});

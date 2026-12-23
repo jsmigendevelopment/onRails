@@ -4,6 +4,8 @@ Stage 2 details the agreed layout and gets it approved. "Screen by screen" and "
 
 **Resuming with theme tokens in `design.md`?** Go on at the first screen step 3 hasn't detailed, or at step 4 once all are.
 
+In the handoff, start each interaction as soon as its code inputs merge. Put each live, device or host proof in its own final step. Nothing waits on it.
+
 ## Stage 2: detailed UI and UX
 
 1. **Read** `features.md`, `mvp.md`, "Look and feel" in `design.md`, and the stage-1 screens with the person's notes.
