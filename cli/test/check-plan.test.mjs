@@ -33,10 +33,10 @@ const HEAD = `# Tracer-bullet pyramid
 
 ## Outline: every pass
 
-| Pass | Milestone | Slices | What "better" means, per slice | Status |
-|---|---|---|---|---|
-| 1 Works | pass-1 | all | thin and working | building |
-| 2 Real | pass-2 | core + supports | the core deep | outline |
+| Pass | Milestone | Outcome | First issue | Slices | What "better" means, per slice | Status |
+|---|---|---|---|---|---|---|
+| 1 Works | Share a list | When this is done, Jay can open a list | Tracer bullet: Open a list | all | thin and working | building |
+| 2 Real | Restore an item | When this is done, Jay can undo a tick | Tracer bullet: Undo one tick | core + supports | the core deep | outline |
 
 ## Current pass: steps
 
@@ -46,7 +46,7 @@ const HEAD = `# Tracer-bullet pyramid
 
 const THIN = [
   "| 1 | The skeleton | slice 0 | Open the test URL: the home page loads | 5 · sets up the app, CI and the test deploy | |",
-  "| 2 | Sign in | Sign-in | Click Sign in, use the test user: your name shows in the header | 3 | 1 |",
+  "| 2 | Tracer bullet: Sign in | Sign-in | Click Sign in, use the test user: your name shows in the header | 3 | 1 |",
   "| 3 | See the list | Shared list | Open /list: the seeded items show, newest first | 4 | 1 |",
   "| 4 | Add an item | Shared list | Type \"milk\" and press Enter: it shows at the top | 3 | 3 |",
   "| 5 | Tick an item off | Shared list | Click the box next to \"milk\": it is struck through | 2 | 3 |",
@@ -165,8 +165,8 @@ test("any pass needs a step for every slice it covers, not only pass 1", () => {
 });
 
 test("AC-3209-1: two outline rows marked building fail and name both passes, in either row order", () => {
-  const PASS1 = "| 1 Works | pass-1 | all | thin and working | building |";
-  const PASS2 = "| 2 Real | pass-2 | core + supports | the core deep | outline |";
+  const PASS1 = "| 1 Works | Share a list | When this is done, Jay can open a list | Tracer bullet: Open a list | all | thin and working | building |";
+  const PASS2 = "| 2 Real | Restore an item | When this is done, Jay can undo a tick | Tracer bullet: Undo one tick | core + supports | the core deep | outline |";
   const outline = (...rows) => plan().replace(`${PASS1}\n${PASS2}`, rows.join("\n"));
   const both = PASS2.replace("| outline |", "| building |");
   for (const text of [outline(PASS1, both), outline(both, PASS1)]) {
@@ -209,9 +209,9 @@ test("pass 1 needs a step through every slice; a later pass only the slices it c
 });
 
 test("the order: no step waits for a later one, a missing one or itself, and numbers are used once", () => {
-  assert.match(errors(swap(1, "| 2 | Sign in | Sign-in | Click Sign in: your name shows in the header | 3 | 6 |")), /step 2 .*comes after step 6, which is listed later/);
-  assert.match(errors(swap(1, "| 2 | Sign in | Sign-in | Click Sign in: your name shows in the header | 3 | 12 |")), /step 2 .*comes after step 12, which isn't in the table/);
-  assert.match(errors(swap(1, "| 2 | Sign in | Sign-in | Click Sign in: your name shows in the header | 3 | 2 |")), /step 2 .*comes after itself/);
+  assert.match(errors(swap(1, "| 2 | Tracer bullet: Sign in | Sign-in | Click Sign in: your name shows in the header | 3 | 6 |")), /step 2 .*comes after step 6, which is listed later/);
+  assert.match(errors(swap(1, "| 2 | Tracer bullet: Sign in | Sign-in | Click Sign in: your name shows in the header | 3 | 12 |")), /step 2 .*comes after step 12, which isn't in the table/);
+  assert.match(errors(swap(1, "| 2 | Tracer bullet: Sign in | Sign-in | Click Sign in: your name shows in the header | 3 | 2 |")), /step 2 .*comes after itself/);
   assert.match(errors(swap(1, "| 1 | Sign in | Sign-in | Click Sign in: your name shows in the header | 3 | |")), /the number 1 is used twice/);
 });
 
@@ -252,13 +252,21 @@ test("the command: exit 0 on a thin plan, 1 on a coarse one, 2 with no file, and
 });
 
 test("a proof-only step can follow code but no After cell can depend on it", () => {
-  const table = `| Slice | Role |
+  const table = `| Pass | Milestone | Outcome | Status |
+|---|---|---|---|
+| 1 | Keep a reply | When this is done, Jay can reopen a reply | building |
+
+| ID | Must-have | Covered by |
+|---|---|---|
+| M1 | Save reply | pass 1 |
+
+| Slice | Role |
 |---|---|
 | Messages | core |
 
 | # | Step | Slice | Try it | Size | Lines | After | Kind |
 |---|---|---|---|---|---|---|---|
-| 1 | Keep a reply | Messages | Reopen the reply after restart | 2 | 50 lines | | code |
+| 1 | Tracer bullet: Keep a reply | Messages | Reopen the reply after restart | 2 | 50 lines | | code |
 | 2 | Witness a live reply | Messages | Watch the reply arrive on another device | 1 | 1 line | 1 | proof-only |
 | 3 | Send again | Messages | Send a second message from the thread | 2 | 60 lines | 1 | code |\n`;
   assert.deepEqual(checkPlan(table).errors, []);

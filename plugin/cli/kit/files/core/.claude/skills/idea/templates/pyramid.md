@@ -29,13 +29,13 @@ Every approved must-have in `docs/mvp.md`, with its ID. Covered by: a step numbe
 
 ## Outline: every pass
 
-Status: `outline`, `building`, `gate`, `done`; one pass `building` at a time. Over 3 passes needs a `decisions.md` row; never over 4. Outline all of v1 in breadth; only the current pass gets steps. Outcome: "For <who>, <actor> can <job>; <owner> then decides".
+Status: `outline`, `building`, `gate`, `done`; one pass `building` at a time. Over 3 passes needs a `decisions.md` row; never over 4. Outline all of v1 in breadth; only the current pass gets steps. Plan milestones in build order. Name the usable action or release and start its outcome with “When this is done, Jay can …”. Map each goal to a milestone with real work. Slice by what a person does end to end, such as watching a video or buying access. Public, studio, admin, a repository or an API alone cannot be a slice. Start each milestone with “Tracer bullet: ” on the thinnest real issue through the system. Widen that path in later issues. Check the pyramid and pass 4 before filing. In First issue write the marked action for each outline or completed pass. For the building pass mark the first functional Step itself. Slice 0 is setup.
 
-| Pass | Milestone | Slices | What "better" means, per slice | Outcome | Status |
-|---|---|---|---|---|---|
-| 1 Works | | slice 0, then every MVP slice | thin and working end to end | | building |
-| 2 Real | | core + supports | the core deep; supports get the floor items | | outline |
-| 3 Ready | | core, then the whole app | the core polished; speed, a11y, SEO, launch checklist | | outline |
+| Pass | Milestone | Slices | What "better" means, per slice | Outcome | First issue | Status |
+|---|---|---|---|---|---|---|
+| 1 Works | | slice 0, then every MVP slice | thin and working end to end | | | building |
+| 2 Real | | core + supports | the core deep; supports get the floor items | | | outline |
+| 3 Ready | | core, then the whole app | the core polished; speed, a11y, SEO, launch checklist | | | outline |
 
 Pass 1 done = **MVP reached.** Pass 3 done = **v1 ready on the test site.** Neither is launch. Launch is the person's call.
 

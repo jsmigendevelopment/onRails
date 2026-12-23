@@ -16,7 +16,10 @@ const task = (id, extra = {}) => ({
   id, title: `Task ${id}`, what: `Build ${id}`, checks: [`WHEN ${id} runs THEN it works`],
   blockedBy: [], files: [`src/${id}.mjs`], milestone: 1, priority: "p1", size: 200, complexity: 3, ...extra,
 });
-const plan = (tasks, extra = {}) => ({ context: { existing: [] }, tasks, ...extra });
+const plan = (tasks, extra = {}) => ({
+  context: { existing: [] }, goals: ["send"],
+  milestones: [{ order: 1, title: "Send a reply", outcome: "When this is done, Jay can send a reply", goals: ["send"] }],
+  tasks: tasks.map((t, i) => ({ ...t, tracer: i === 0 })), ...extra });
 const has = (report, pattern) => report.errors.some((e) => pattern.test(e));
 
 test("AC-3230-1: WHEN a pass-1 task has no acceptance checks or repeats live or planned work THEN pass 1 fails", () => {

@@ -13,7 +13,10 @@ It checks every pass up to the one named and prints a JSON report. Exit 0: go to
 ```json
 {
   "context": { "existing": [{ "ref": "#12", "title": "…", "state": "live", "files": ["src/x.ts"] }] },
-  "tasks": [{ "id": "T1", "title": "…", "what": "…", "checks": ["WHEN … THEN …"],
+  "goals": ["play"],
+  "milestones": [{ "order": 1, "title": "Watch a video", "goals": ["play"],
+                    "outcome": "When this is done, Jay can play a video." }],
+  "tasks": [{ "id": "T1", "title": "Tracer bullet: Play one video", "what": "…", "checks": ["WHEN … THEN …"],
               "blockedBy": ["#12"], "files": ["src/y.ts"], "milestone": 1, "priority": "p0", "size": 300, "complexity": 3 }],
   "review": [{ "pass": 3, "task": "T1", "note": "…" }]
 }
@@ -31,7 +34,7 @@ Start code as soon as the code it needs has merged. Give each live, device or ho
 
 **3. Files and overlap.** The `files` each task creates or touches. The script computes the lanes: tasks that share a file (or a folder holding it) are one lane, serialised in dependency order (`serialize` names each pair the plan must order), and the lanes run in parallel. Shared hot spots, such as `AGENTS.md` and decision files, don't make a lane. A file that planned, queued or in-flight work also changes fails until the task lists that ref in `blockedBy`.
 
-**4. Milestones and priority.** Tracer-bullet slices: milestone 1 is the thinnest end-to-end path the person can use. Then `priority` p0 to p2, `size` (changed lines) and `complexity` (1 to 10), which `routing` uses to pick the builder's model. The script fails a missing milestone 1, a task that waits on a later milestone, a size of 1,000 or more and a complexity over 7, and warns over 700 lines.
+**4. Milestones and priority.** Plan milestones in build order. Name the usable action or release and start its outcome with “When this is done, Jay can …”. Map each goal to a milestone with real work. Slice by what a person does end to end, such as watching a video or buying access. Public, studio, admin, a repository or an API alone cannot be a slice. Start each milestone with “Tracer bullet: ” on the thinnest real issue through the system. Widen that path in later issues. Check the pyramid and pass 4 before filing. Copy the original goal IDs into goals. Each task references the milestone order and appears in build order. Then `priority` p0 to p2, `size` (changed lines) and `complexity` (1 to 10), which `routing` uses to pick the builder's model. The script fails a missing milestone 1, a task that waits on a later milestone, a size of 1,000 or more and a complexity over 7, and warns over 700 lines.
 
 **5. Review.** A fresh reader looks for gaps, duplicates, oversized tasks and anything already live, and writes each finding to `review` with the pass that owns it. Any finding fails the check, and `loopBack` names the earliest pass to rerun. Clear `review` once the passes are fixed.
 
