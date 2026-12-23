@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { conceptGaps, conceptWarnings, shapeErrors } from "../../.agents/skills/pyramid/scripts/plan-shape.mjs";
 
 const checklist = readFileSync(new URL("../../.agents/skills/pyramid/scripts/CHECKLIST.md", import.meta.url), "utf8");
-const rows = checklist.trim().split("\n").slice(2).map(line => line.split(" | "));
+const rows = checklist.trim().split("\n").filter(line => line.startsWith("- S")).map(line => line.split(" | "));
 const gaps = p => conceptGaps(p).map(g => g.id);
 function full() {
   const names = ["Open a note", "Edit a note", "Sync a note", "Wireframe the editor", "Theme the editor",
@@ -51,4 +51,10 @@ test("shape, ready work, proof edges and UI order are checked structurally", () 
 });
 test("checklist problems stay advisory", () => {
   assert.match(conceptWarnings({}, {checklist:"- S4 | malformed"})[0], /unavailable/);
+});
+test("the design package and diagrams are distinct evidence", () => {
+  const p = {notes:"scope.yaml, scenarios, package.yaml"};
+  assert.ok(!gaps(p).includes("package") && gaps(p).includes("diagrams"));
+  p.notes += " and C4 from arch.yaml";
+  assert.ok(!gaps(p).includes("diagrams"));
 });
