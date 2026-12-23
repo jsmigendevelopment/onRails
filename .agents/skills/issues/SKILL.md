@@ -5,6 +5,8 @@ description: Use when turning a plan, feedback or a bug into issues or tickets (
 
 # Issues: the contract between the plan and every agent after it
 
+Plan milestones in build order. Name the usable action or release and start its outcome with “When this is done, Jay can …”. Map each goal to a milestone with real work. Slice by what a person does end to end, such as watching a video or buying access. Public, studio, admin, a repository or an API alone cannot be a slice. Start each milestone with “Tracer bullet: ” on the thinnest real issue through the system. Widen that path in later issues. Check the pyramid and pass 4 before filing.
+
 A builder knows only what the issue says, plus `AGENTS.md` and `docs/design.md`. Whatever the issue leaves unsaid, the builder will guess.
 
 Write issues from the CTO's plan (`docs/pyramid.md`, `docs/design.md`) as `routing`'s CTO role: `node .agents/skills/routing/scripts/roles.mjs cto` prints its model and effort, and the profile wins. Below Full, ask before the strongest tier when `roles.mjs cto` prints it (see `routing`), unless the profile sets `ask_before_strongest = false`. A yes covers every CTO job in the session, so the yes given for the pyramid plan covers this too. The design decisions are already made, so don't redesign here. If the plan has a gap, it's a ⏳ decision: write the issues you can, and use the `ask` skill for the gap. A gap in the MVP core is a 🛑 blocker.

@@ -11,6 +11,8 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { LIMIT, checkSizes, readSize, sizeWarnings } from "../../issues/scripts/check-issue-size.mjs";
 import { checkJourneys, checkMustHaves, checkWords } from "./plan-coverage.mjs";
+import { dirname, join } from "node:path";
+import { shapeErrors, actionError } from "./plan-shape.mjs";
 import { checkGate } from "./plan-gate.mjs";
 import { checkGraph } from "./plan-graph.mjs";
 
@@ -232,7 +234,7 @@ function checkTable(table, many, problem) {
 }
 
 /** Checks a pyramid plan's steps. Returns { errors, warnings, stats }; each problem is "where: message". */
-export function checkPlan(text, { perSlice = PER_SLICE } = {}) {
+export function checkPlan(text, { perSlice = PER_SLICE, sourceGoals = [] } = {}) {
   const errors = [], warnings = [];
   const problem = (where, msg) => errors.push(`${where}: ${msg}`);
   const warn = (where, msg) => warnings.push(`${where}: ${msg}`);
@@ -282,6 +284,20 @@ export function checkPlan(text, { perSlice = PER_SLICE } = {}) {
   }
   checkGraph(steps, pass, problem, warn);
   const mustHaves = checkMustHaves(all, helpers, problem, warn);
+  // checkMustHaves resolves step/pass references and approved deferrals. Compare against
+  // the original list too, so removing a goal from both tables cannot hide a gap.
+  const rows = (a, b) => all.filter(t => t.header.includes(a) && t.header.includes(b))
+    .flatMap(t => t.rows.filter(r => !blank(r)).map(r => named(t, r)));
+  const mapped = rows("id", "covered by").map(r => r.id);
+  for (const id of sourceGoals) if (!mapped.includes(id)) problem("plan", "missing MVP goal " + id);
+  for (const slice of slices) if (actionError(slice)) problem("slice " + slice, "name an end-to-end action");
+  const milestones = rows("pass", "status").map(row => ({
+    order: Number(row.pass.match(/\d+/)?.[0]), title: row.milestone, outcome: row.outcome,
+    slices: /\bbuilding\b/i.test(row.status) ? featureSteps : [row["first issue"]].filter(Boolean),
+  }));
+  if (slices.length) {
+    for (const error of shapeErrors({ milestones, goals: mapped }, { mappedByTable: true })) problem("plan", error);
+  }
   checkJourneys(all, helpers, warn);
   checkWords(visibleLines(text), steps, warn);
   checkGate(all, helpers, problem, warn);
@@ -305,7 +321,11 @@ function main(argv) {
   const file = args.find((a) => !a.startsWith("--")) ?? "docs/pyramid.md";
   if (!Number.isFinite(perSlice) || perSlice < 1) { console.error("--per-slice needs a number, 1 or more"); return 2; }
   if (!existsSync(file)) { console.error(`No plan at ${file}. Usage: node check-plan.mjs [docs/pyramid.md] [--per-slice N] [--json]`); return 2; }
-  const r = checkPlan(readFileSync(file, "utf8"), { perSlice });
+  const mvp = join(dirname(file), "mvp.md");
+  const goals = existsSync(mvp) ? visibleLines(readFileSync(mvp, "utf8")).join("\n")
+    .split(/^##\s+Done when\s*$/im)[1]?.split(/^##\s/m)[0] ?? "" : "";
+  const sourceGoals = [...goals.matchAll(/^\s*[-*]\s+([\w.-]+):\s*\S/gm)].map(m => m[1]);
+  const r = checkPlan(readFileSync(file, "utf8"), { perSlice, sourceGoals });
   if (json) { console.log(JSON.stringify(r, null, 2)); return r.errors.length ? 1 : 0; }
   for (const e of r.errors) console.error(`error: ${e}`);
   for (const w of r.warnings) console.log(`warn:  ${w}`);

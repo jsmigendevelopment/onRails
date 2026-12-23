@@ -1,5 +1,7 @@
 # Pyramid: see it working early, then make it great
 
+Plan milestones in build order. Name the usable action or release and start its outcome with “When this is done, Jay can …”. Map each goal to a milestone with real work. Slice by what a person does end to end, such as watching a video or buying access. Public, studio, admin, a repository or an API alone cannot be a slice. Start each milestone with “Tracer bullet: ” on the thinnest real issue through the system. Widen that path in later issues. Check the pyramid and pass 4 before filing.
+
 This is CTO work. Run it as `routing`'s CTO role: `node .agents/skills/routing/scripts/roles.mjs cto` prints its model and effort, and the profile wins. Below Full, ask before the strongest tier when `roles.mjs cto` prints it (see `routing`). Below Full, ask first, once per session, unless the profile says not to or the person already said yes. A yes covers every CTO job in the session. A session that can't switch models says so once and plans on the model it has. On Full automation: use the current model, record it in `docs/decisions.md`, and don't ask. It plans and designs. It doesn't redraw the approved screens (`idea`'s `references/wireframes-*.md`). It doesn't write issues; `issues` does that next, also as the CTO role.
 
 Start code as soon as the code it needs has merged. Put each live, device or host proof in its own final step. Nothing waits on a proof. In the steps table, mark those rows `proof-only` in the optional Kind column and put only code inputs in After.

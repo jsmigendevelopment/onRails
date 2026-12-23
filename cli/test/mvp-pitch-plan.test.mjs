@@ -6,7 +6,10 @@ import { checkPlan } from "../../.agents/skills/issues/scripts/plan-passes.mjs";
 
 const pitchPlan = () => ({
   context: { existing: [] },
+  goals: ["save"],
+  milestones: [{ order: 1, title: "Save an item", outcome: "When this is done, Jay can reopen an item", goals: ["save"] }],
   tasks: [{
+    tracer: true,
     id: "T1",
     title: "Save an item and find it after reopening",
     what: "Add an item from the command line, exit, and list it from a new process. Items live in the file named by "

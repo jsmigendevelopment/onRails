@@ -10,6 +10,7 @@
 // 5 review: every finding names the pass that owns it; the plan loops back to the earliest one.
 // Prints a JSON report ({ ok, errors, warnings, lanes, serialize, loopBack }) on stdout.
 // Exit 0: the plan passes. 1: errors (listed in the report). 2: usage, or the file can't be read as JSON.
+import { shapeErrors } from "../../pyramid/scripts/plan-shape.mjs";
 import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { HOT_SPOTS } from "../../coordinate/scripts/overlap.mjs";
@@ -126,6 +127,7 @@ export function checkFiles(plan, { order, after }, errors) {
 
 /** Pass 4: milestones, priority, size and complexity. */
 export function checkMilestones(plan, ids, errors, warnings) {
+  for (const message of shapeErrors(plan)) errors.push("pass 4: " + message);
   const milestone = new Map();
   for (const task of list(plan.tasks)) {
     if (!ids.has(task?.id)) continue;
