@@ -2,7 +2,7 @@
 // Plain dispatcher (#2331): picks the work a sweep starts, with no PM model call. It reads one snapshot on stdin:
 //   node dispatcher.mjs < snapshot.json
 // { "now": "<UTC>", "slots": <n>, "trusted": ["<login>"], "issues": [<every open issue: number, body, labels, author>],
-//   "inFlight": [{ "issue": <n>, "kind": "build|review|fix" }], "pullRequests": [{ "number": <n>, "issue": <n>,
+//   "inFlight": [{ "issue": <n>, "kind": "build|review|fix|proof" }], "pullRequests": [{ "number": <n>, "issue": <n>,
 //   "state": "awaiting-review|changes-requested|awaiting-merge" }], "verifiedDecisionSources": ["<docs/path>"] }
 // Optional approvedPlan: issue numbers in the approved scope. Rebuild approved from eligible work every sweep.
 // A fix-now bypasses the list alone. Proof-only issues go to proofs, never to a builder.
@@ -140,7 +140,15 @@ export function dispatch(snapshot) {
   const at = snapshot.now ?? null;
   const issues = [...snapshot.issues].sort((a, b) => a.number - b.number);
   const open = new Map(issues.map((issue) => [issue.number, issue]));
-  const inFlight = [...(snapshot.inFlight ?? [])].sort((a, b) => a.issue - b.issue);
+  const { inputs, proofs: proofIds, removedProofEdges } = startGraph(issues, snapshot.trusted);
+  // Keep a running observation off the builder count and file fences, but never dispatch it twice.
+  const runningProofs = new Set();
+  const inFlight = [];
+  for (const work of snapshot.inFlight ?? []) {
+    if (work.kind === "proof" && proofIds.has(work.issue)) runningProofs.add(work.issue);
+    else inFlight.push(work);
+  }
+  inFlight.sort((a, b) => a.issue - b.issue);
   const allPrs = [...(snapshot.pullRequests ?? [])].sort((a, b) => a.number - b.number);
   // A blocked PR (#2429) waits for a new head: no review, fix or merge starts on it, and it keeps no slot.
   const blocked = allPrs.filter((pr) => pr.blocked === true).map((pr) => pr.number);
@@ -164,10 +172,9 @@ export function dispatch(snapshot) {
   const fence = (n) => ({ n, modules: modulesOf(open.get(n)?.body) });
   const holders = heldFences([...inFlight, ...allPrs], fence);
   const verifiedDecisionSources = new Set(snapshot.verifiedDecisionSources ?? []);
-  const { inputs, proofs: proofIds, removedProofEdges } = startGraph(issues, snapshot.trusted);
   const length = chains(issues, inputs);
   const scope = snapshot.approvedPlan === undefined ? null : new Set(snapshot.approvedPlan);
-  const ready = issues.filter((issue) => !holders.some((h) => h.n === issue.number) &&
+  const ready = issues.filter((issue) => !runningProofs.has(issue.number) && !holders.some((h) => h.n === issue.number) &&
     (fixNow(issue) || (names(issue).includes("status:ready") && (!scope || scope.has(issue.number)))))
     .sort((a, b) => Number(fixNow(b)) - Number(fixNow(a)) || priority(a) - priority(b) || length.get(b.number) - length.get(a.number) || a.number - b.number);
 

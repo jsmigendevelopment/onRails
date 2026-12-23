@@ -253,3 +253,14 @@ test("an observation with no files is separate from builder capacity and supply"
   assert.equal(result.warning, null);
   assert.equal(result.freeSlots, 3);
 });
+
+test("a running device proof neither takes a builder nor gets sent twice", () => {
+  const proof = issue(20, null, { extra: "Kind: proof-only" });
+  const code = issue(21, "send", { extra: "Blocks start: #20" });
+  const input = snapshot({ slots: 1, issues: [proof, code], inFlight: [{ issue: 20, kind: "proof" }] });
+  const result = dispatch(input);
+  assert.deepEqual(result.claim, [21]);
+  assert.deepEqual(result.proofs, []);
+  const building = dispatch({ ...input, inFlight: [{ issue: 20, kind: "build" }] });
+  assert.deepEqual(building.claim, []);
+});
