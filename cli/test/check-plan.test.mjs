@@ -250,3 +250,18 @@ test("the command: exit 0 on a thin plan, 1 on a coarse one, 2 with no file, and
   assert.equal(json.stats.steps, 8);
   assert.deepEqual(json.errors, []);
 });
+
+test("a proof-only step can follow code but no After cell can depend on it", () => {
+  const table = `| Slice | Role |
+|---|---|
+| Messages | core |
+
+| # | Step | Slice | Try it | Size | Lines | After | Kind |
+|---|---|---|---|---|---|---|---|
+| 1 | Keep a reply | Messages | Reopen the reply after restart | 2 | 50 lines | | code |
+| 2 | Witness a live reply | Messages | Watch the reply arrive on another device | 1 | 1 line | 1 | proof-only |
+| 3 | Send again | Messages | Send a second message from the thread | 2 | 60 lines | 1 | code |\n`;
+  assert.deepEqual(checkPlan(table).errors, []);
+  const bad = table.replace("60 lines | 1", "60 lines | 1, 2");
+  assert.match(checkPlan(bad).errors.join("\n"), /step 3.*proof-only.*2/);
+});

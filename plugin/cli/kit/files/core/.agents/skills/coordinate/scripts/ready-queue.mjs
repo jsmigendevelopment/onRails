@@ -13,15 +13,22 @@ const options = {
   lanes: { type: "string" },
   "last-trigger": { type: "string" },
   local: { type: "boolean" },
+  dispatch: { type: "boolean" },
 };
 
-function countReady() {
+function countReady(dispatch) {
   let issues;
   try {
     issues = JSON.parse(readFileSync(0, "utf8"));
   } catch {
     // A JSON parser error can quote issue text.
     throw new Error("Could not read the sweep's open issue list.");
+  }
+  if (dispatch) {
+    if (!Array.isArray(issues?.approved) || !issues.approved.every(Number.isSafeInteger)) {
+      throw new Error("Expected the dispatcher's approved issue list.");
+    }
+    return issues.approved.length;
   }
   if (!Array.isArray(issues) || issues.some((issue) =>
     !Array.isArray(issue?.labels) || issue.labels.some((label) => typeof label?.name !== "string"))) {
@@ -66,7 +73,7 @@ try {
   }
   const previous = values["last-trigger"] === "never" ? -Infinity : timestamp(values["last-trigger"]);
   const now = process.env.ONRAILS_NOW ? timestamp(process.env.ONRAILS_NOW) : Date.now();
-  const ready = values.local ? countLocalReady() : countReady();
+  const ready = values.local ? countLocalReady() : countReady(values.dispatch);
   const threshold = 2 * lanes;
   let action = "enough";
   if (ready < threshold) action = now - previous < COOLDOWN ? "cooldown" : "request-planning";

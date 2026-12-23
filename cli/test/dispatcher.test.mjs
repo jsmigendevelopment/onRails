@@ -190,3 +190,66 @@ test("AC-2443-2: WHEN a higher-priority ready row carries a hold label THEN only
     assert.deepEqual(plan.exceptions, [], hold);
   }
 });
+
+test("discard a hosted proof edge, retain open code and never infer a proof from test prose", () => {
+  const marker = issue(16, "host", { extra: "**Kind:** proof-only" });
+  const send = issue(17, "send", { extra: "- **Blocks start:** #16" });
+  const subscribe = issue(18, "subscribe", { extra: "Depends on: #16, #17" });
+  const input = snapshot({ issues: [marker, send, subscribe] });
+  const plan = dispatch(input);
+  assert.deepEqual(plan.claim, [17]);
+  assert.deepEqual(plan.proofs, [16]);
+  assert.deepEqual(plan.waiting, [{ issue: 18, reason: "it depends on open #17", at: NOW }]);
+  assert.deepEqual(plan.removedProofEdges, [{ issue: 17, proof: 16 }, { issue: 18, proof: 16 }]);
+  for (const other of [
+    issue(16, "host", { extra: "Proof — live test\n```\nKind: proof-only\n```" }),
+    issue(16, "host", { author: "outside", extra: "Kind: proof-only" }),
+  ]) assert.ok(dispatch(snapshot({ issues: [other, send] })).waiting.some((w) => w.issue === 17));
+});
+
+test("refill approved work before the last claim and keep fix-now independent of the list", () => {
+  const issues = [issue(1, "a"), issue(2, "b"), issue(3, "c"),
+    issue(4, "d", { labels: ["fix-now", "lane:normal"] }),
+    issue(5, "e", { labels: ["fix-now", "lane:normal", "on-hold"] })];
+  const input = snapshot({ slots: 1, issues, approvedPlan: [1, 2] });
+  const first = dispatch(input);
+  assert.deepEqual(first.approved, [1, 2]);
+  assert.deepEqual(first.claim, [4]);
+  assert.deepEqual(dispatch({ ...input, approvedPlan: [] }).claim, [4]);
+  const next = dispatch({ ...input, issues: issues.slice(0, 3), approvedPlan: [1, 2, 3] });
+  assert.deepEqual(next.claim, [1]);
+  assert.deepEqual(next.approved, [1, 2, 3]);
+});
+
+test("warn about idle capacity with ready work, never a busy builder or a blocked queue", () => {
+  const work = issue(1, "a");
+  const held = issue(2, "b", { labels: ["status:ready", "lane:normal", "deferred:later"] });
+  const blocked = issue(3, "c", { extra: "Depends on: #2" });
+  const input = snapshot({ slots: 1, issues: [work, held, blocked] });
+  assert.match(dispatch(input).warning, /idle.*#1/i);
+  assert.equal(dispatch({ ...input, issues: [held, blocked] }).warning, null);
+  assert.equal(dispatch({ ...input, inFlight: [{ issue: 1, kind: "build" }] }).warning, null);
+  assert.equal(dispatch({ ...input, slots: 0 }).warning, null);
+});
+
+test("proof follows its code and cannot occupy a builder or release a hold", () => {
+  const proof = issue(20, "device", { labels: ["proof-only", "status:ready", "lane:normal"], extra: "Depends on: #19" });
+  const code = issue(19, "sender");
+  const other = issue(21, "reply", { extra: "Depends on: #20" });
+  const input = snapshot({ issues: [code, proof, other], slots: 2 });
+  assert.deepEqual(dispatch(input).proofs, []);
+  assert.deepEqual(dispatch(input).claim, [19, 21]);
+  const held = { ...proof, labels: [...proof.labels, { name: "needs-human" }] };
+  const next = dispatch({ ...input, issues: [held, other] });
+  assert.deepEqual(next.proofs, []);
+  assert.deepEqual(next.claim, [21]);
+});
+
+test("an observation with no files is separate from builder capacity and supply", () => {
+  const proof = issue(20, null, { extra: "Kind: proof-only" });
+  const result = dispatch(snapshot({ issues: [proof] }));
+  assert.deepEqual(result.proofs, [20]);
+  assert.deepEqual(result.approved, []);
+  assert.equal(result.warning, null);
+  assert.equal(result.freeSlots, 3);
+});

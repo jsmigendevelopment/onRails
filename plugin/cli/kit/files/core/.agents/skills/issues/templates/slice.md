@@ -88,7 +88,9 @@ Fence: <!-- the files this slice writes, each on the Modules line -->
 
 ## Dependencies
 
-- **Blocks start:** # <!-- must merge before this one can begin -->
+<!-- Start as soon as the needed code merges. Each live, device or host proof is a separate last step. Nothing waits on it. -->
+- **Kind:** code <!-- replace code with proof-only for that final observation -->
+- **Blocks start:** # <!-- only code that must merge before this one can begin -->
 - **Blocks merge:** # <!-- must merge first; this one can be built meanwhile -->
 - **Already satisfied:** # <!-- once needed, now merged -->
 

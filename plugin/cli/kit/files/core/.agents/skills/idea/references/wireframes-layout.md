@@ -2,6 +2,8 @@
 
 The person sees every screen before anything is planned. This file is stage 1 plus what both stages share; stage 2 is `wireframes-detail.md`, next to it.
 
+When mapping screens to work, start code as soon as the code it needs has merged. Give each live, device or host proof its own last step. No screen or other step waits on it.
+
 | Stage | Starts when | Tier · effort (see `routing`) | Draws |
 |---|---|---|---|
 | **1. Layout** | the grill's main-flow topic ends | Everyday · medium | every main-flow screen: structure and content, grey boxes, no theme |
