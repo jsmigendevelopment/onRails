@@ -9,6 +9,8 @@ description: Use when implementing one numbered issue ("implement issue 12", "bu
 
 **Your brief came from another thread?** Never hand your own job down again: do it yourself, and start a sub-agent only where a step below says to.
 
+Start as soon as the code you need has merged. Keep focused tests with the change. Give each live, device or host proof its own last step marked `Kind: proof-only`. Nothing waits on that step. Record the result separately and flag any failure for repair.
+
 ## Steps
 
 0. **Preflight:** `node .agents/skills/ask/scripts/preflight.mjs --if-changed --record-local`. A passing record for this checkout and sandbox under `~/.onrails/preflight/` skips the probes. A `✗` row? Follow `../ask/references/preflight.md` before anything else: fix what you can, climb its ladder, ONE message for the rest. Installs blocked? Don't scaffold, and don't build what needs them.

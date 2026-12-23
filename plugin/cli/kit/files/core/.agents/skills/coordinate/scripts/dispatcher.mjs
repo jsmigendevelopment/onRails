@@ -2,8 +2,10 @@
 // Plain dispatcher (#2331): picks the work a sweep starts, with no PM model call. It reads one snapshot on stdin:
 //   node dispatcher.mjs < snapshot.json
 // { "now": "<UTC>", "slots": <n>, "trusted": ["<login>"], "issues": [<every open issue: number, body, labels, author>],
-//   "inFlight": [{ "issue": <n>, "kind": "build|review|fix" }], "pullRequests": [{ "number": <n>, "issue": <n>,
+//   "inFlight": [{ "issue": <n>, "kind": "build|review|fix|proof" }], "pullRequests": [{ "number": <n>, "issue": <n>,
 //   "state": "awaiting-review|changes-requested|awaiting-merge" }], "verifiedDecisionSources": ["<docs/path>"] }
+// Optional approvedPlan: issue numbers in the approved scope. Rebuild approved from eligible work every sweep.
+// A fix-now bypasses the list alone. Proof-only issues go to proofs, never to a builder.
 // In-flight and PR records can carry `branch`, `files` (changed paths, including rename sources), and `capped`
 // (true when the file list is incomplete). A PR record can carry `blocked: true` (labelled status:blocked at its head,
 // #2429): it starts no review or fix, and still holds its fence. `verifiedDecisionSources` lists decision paths
@@ -23,7 +25,7 @@ import { check } from "./stop-switch.mjs";
 
 // Labels that put an issue in someone's hands already, on hold, blocked or deferred: it is not authorised for an
 // automatic start, even with status:ready (#2443). Removing the label makes it eligible again.
-const HELD = ["needs-human", "on-hold", "agent-working", "status:in-progress", "status:blocked", "deferred:post-mvp"];
+const HELD = ["needs-human", "on-hold", "agent-working", "status:in-progress", "status:blocked"];
 const SAFE_LANES = ["lane:normal", "lane:tiny"];
 const PRIORITY = /^priority:p([0-3])$/;
 const DEPENDS = /^[ \t]*(?:[-*+][ \t]+)?(?:\*\*)?(?:depends on|blocks start)(?:\*\*)?[ \t]*:[ \t]*(?:\*\*)?(.*)$/gim;
@@ -31,6 +33,30 @@ const STATES = new Set(["awaiting-review", "changes-requested", "awaiting-merge"
 
 const names = (issue) => (issue.labels ?? []).map((label) => (typeof label === "string" ? label : label?.name));
 const byNumber = (a, b) => a - b;
+const fixNow = (issue) => names(issue).includes("fix-now");
+const PROOF = /^[ \t]*(?:[-*+][ \t]+)?(?:\*\*)?kind(?:\*\*)?[ \t]*:(?:\*\*)?[ \t]*proof-only[ \t]*$/im;
+
+// Only an explicit, trusted declaration removes an edge. Test descriptions and quoted examples carry no authority.
+function startGraph(issues, trusted) {
+  const proofs = new Set();
+  for (const issue of issues) {
+    if (!trusted.includes(issue.author?.login ?? issue.user?.login)) continue;
+    if (names(issue).includes("proof-only") || PROOF.test(plainIssueBody(issue.body ?? "", { readiness: true }))) {
+      proofs.add(issue.number);
+    }
+  }
+  const removedProofEdges = [];
+  const inputs = new Map();
+  for (const { number, body } of issues) {
+    const code = [];
+    for (const dep of dependsOn(body)) {
+      if (proofs.has(dep)) removedProofEdges.push({ issue: number, proof: dep });
+      else code.push(dep);
+    }
+    inputs.set(number, code);
+  }
+  return { inputs, proofs, removedProofEdges };
+}
 
 /** The issue numbers in confirmed finish-before-start fields. */
 export function dependsOn(body) {
@@ -40,11 +66,11 @@ export function dependsOn(body) {
 }
 
 /** The reason a ready issue can't start on its own, or null when the dispatcher may claim it. */
-export function exception(issue, trusted, verifiedDecisionSources = new Set()) {
+export function exception(issue, trusted, verifiedDecisionSources = new Set(), proofOnly = false) {
   const labels = names(issue);
   const login = issue.author?.login ?? issue.user?.login;
   if (!trusted.includes(login)) return `its author ${login ?? "(unknown)"} is not a trusted account`;
-  const held = HELD.find((name) => labels.includes(name));
+  const held = HELD.find((name) => labels.includes(name)) ?? labels.find((name) => name?.startsWith("deferred:"));
   if (held) return `it is labelled ${held}`;
   if (labels.includes("lane:risky")) return "it is in the risky lane";
   if (!SAFE_LANES.some((name) => labels.includes(name))) return "it has no lane:normal or lane:tiny label";
@@ -53,15 +79,15 @@ export function exception(issue, trusted, verifiedDecisionSources = new Set()) {
   }
   const issueAc = new RegExp(`^AC-${issue.number}-\\d+$`);
   if (!readAcs(issue.body, { readiness: true }).some(({ id }) => issueAc.test(id))) return "it carries no acceptance IDs";
-  if (!modulesOf(issue.body)) return "it has no Modules line, so its fence is unknown";
+  if (!proofOnly && !modulesOf(issue.body)) return "it has no Modules line, so its fence is unknown";
   return decisionProblems(issue.body, (path) => verifiedDecisionSources.has(path))[0] ?? null;
 }
 
 /** For each issue, the longest chain of open issues that wait on it, itself included. */
-function chains(issues) {
+function chains(issues, inputs) {
   const waiters = new Map(issues.map((issue) => [issue.number, []]));
   for (const issue of issues) {
-    for (const n of dependsOn(issue.body)) waiters.get(n)?.push(issue.number);
+    for (const n of inputs.get(issue.number)) waiters.get(n)?.push(issue.number);
   }
   const memo = new Map();
   const length = (n, seen) => {
@@ -100,6 +126,7 @@ function validate(snapshot) {
   const ok = snapshot && typeof snapshot === "object" && Number.isInteger(snapshot.slots) && snapshot.slots >= 0 &&
     Array.isArray(snapshot.trusted) && Array.isArray(snapshot.issues) &&
     snapshot.issues.every((issue) => Number.isInteger(issue?.number)) &&
+    (snapshot.approvedPlan === undefined || (Array.isArray(snapshot.approvedPlan) && snapshot.approvedPlan.every(Number.isSafeInteger))) &&
     strings(snapshot.verifiedDecisionSources ?? []) &&
     (snapshot.inFlight ?? []).every(validWork) &&
     (snapshot.pullRequests ?? []).every((pr) => validWork(pr) && Number.isInteger(pr.number) && STATES.has(pr.state) &&
@@ -113,7 +140,15 @@ export function dispatch(snapshot) {
   const at = snapshot.now ?? null;
   const issues = [...snapshot.issues].sort((a, b) => a.number - b.number);
   const open = new Map(issues.map((issue) => [issue.number, issue]));
-  const inFlight = [...(snapshot.inFlight ?? [])].sort((a, b) => a.issue - b.issue);
+  const { inputs, proofs: proofIds, removedProofEdges } = startGraph(issues, snapshot.trusted);
+  // Keep a running observation off the builder count and file fences, but never dispatch it twice.
+  const runningProofs = new Set();
+  const inFlight = [];
+  for (const work of snapshot.inFlight ?? []) {
+    if (work.kind === "proof" && proofIds.has(work.issue)) runningProofs.add(work.issue);
+    else inFlight.push(work);
+  }
+  inFlight.sort((a, b) => a.issue - b.issue);
   const allPrs = [...(snapshot.pullRequests ?? [])].sort((a, b) => a.number - b.number);
   // A blocked PR (#2429) waits for a new head: no review, fix or merge starts on it, and it keeps no slot.
   const blocked = allPrs.filter((pr) => pr.blocked === true).map((pr) => pr.number);
@@ -137,25 +172,39 @@ export function dispatch(snapshot) {
   const fence = (n) => ({ n, modules: modulesOf(open.get(n)?.body) });
   const holders = heldFences([...inFlight, ...allPrs], fence);
   const verifiedDecisionSources = new Set(snapshot.verifiedDecisionSources ?? []);
-  const length = chains(issues);
-  const ready = issues.filter((issue) => names(issue).includes("status:ready") && !holders.some((h) => h.n === issue.number))
-    .sort((a, b) => priority(a) - priority(b) || length.get(b.number) - length.get(a.number) || a.number - b.number);
+  const length = chains(issues, inputs);
+  const scope = snapshot.approvedPlan === undefined ? null : new Set(snapshot.approvedPlan);
+  const ready = issues.filter((issue) => !runningProofs.has(issue.number) && !holders.some((h) => h.n === issue.number) &&
+    (fixNow(issue) || (names(issue).includes("status:ready") && (!scope || scope.has(issue.number)))))
+    .sort((a, b) => Number(fixNow(b)) - Number(fixNow(a)) || priority(a) - priority(b) || length.get(b.number) - length.get(a.number) || a.number - b.number);
 
+  const approved = [];
+  const proofs = [];
+  let warning = null;
   const claim = [];
   const exceptions = [];
   const waiting = [];
   for (const issue of ready) {
-    const why = exception(issue, snapshot.trusted, verifiedDecisionSources);
+    const why = exception(issue, snapshot.trusted, verifiedDecisionSources, proofIds.has(issue.number));
     if (why) {
       exceptions.push({ issue: issue.number, reason: why, at });
       continue;
     }
-    const blockers = dependsOn(issue.body).filter((n) => open.has(n)).sort(byNumber);
+    const blockers = inputs.get(issue.number).filter((n) => open.has(n)).sort(byNumber);
+    if (!blockers.length && proofIds.has(issue.number)) {
+      proofs.push(issue.number);
+      continue;
+    }
     const found = clashes(fence(issue.number), holders);
     let reason = null;
     if (blockers.length) reason = `it depends on open ${blockers.map((n) => `#${n}`).join(", ")}`;
     else if (found.length) reason = found.join(" ");
-    else if (builds === 0) reason = reviewPending && free > 0 ? "the last free slot is kept for review or fix work" : "no free slot";
+    else {
+      // The queue includes candidates beyond this sweep's free slots. Never wait for a planning handoff to refill it.
+      if (!fixNow(issue)) approved.push(issue.number);
+      if (free > 0) warning ??= `Builder idle with ready work at sweep time: #${issue.number}`;
+      if (builds === 0) reason = reviewPending && free > 0 ? "the last free slot is kept for review or fix work" : "no free slot";
+    }
     if (reason) {
       waiting.push({ issue: issue.number, reason, at });
       continue;
@@ -165,7 +214,7 @@ export function dispatch(snapshot) {
     builds--;
     free--;
   }
-  return { at, merges, reviews, fixes, blocked, claim, exceptions, waiting, freeSlots: free };
+  return { at, merges, reviews, fixes, blocked, claim, exceptions, waiting, freeSlots: free, approved, proofs, removedProofEdges, warning };
 }
 
 function main() {

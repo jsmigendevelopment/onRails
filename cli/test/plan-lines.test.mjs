@@ -22,11 +22,15 @@ const HEAD = `# Tracer-bullet pyramid
 | Shared list | core | Add and tick off items with a flatmate |
 | Sign-in | support | Sign in and out |
 
+| ID | Must-have | Covered by |
+|---|---|---|
+| M1 | See the list | pass 1 |
+
 ## Outline: every pass
 
-| Pass | Milestone | Slices | What "better" means, per slice | Status |
-|---|---|---|---|---|
-| 1 Works | pass-1 | all | thin and working | building |
+| Pass | Milestone | Outcome | Slices | What "better" means, per slice | Status |
+|---|---|---|---|---|---|
+| 1 Works | Share a list | When this is done, Jay can see the list | all | thin and working | building |
 
 ## Current pass: steps
 
@@ -35,7 +39,7 @@ const TABLE = "| # | Step | Slice | Try it | Size | Lines | After |\n|---|---|--
 // Each step's Lines cell, in order. The skeleton copies the stack pack's starter whole, so it is a stated exception.
 const STEPS = [
   ["1", "The skeleton", "slice 0", "Open the test URL: the home page loads", "5 · sets up the app, CI and the test deploy", "", "exception: copies the stack pack's starter whole"],
-  ["2", "Sign in", "Sign-in", "Click Sign in, use the test user: your name shows in the header", "3", "1", "about 250 lines"],
+  ["2", "Tracer bullet: Sign in", "Sign-in", "Click Sign in, use the test user: your name shows in the header", "3", "1", "about 250 lines"],
   ["3", "See the list", "Shared list", "Open /list: the seeded items show, newest first", "4", "1", "about 400 lines"],
   ["4", "Add an item", "Shared list", "Type \"milk\" and press Enter: it shows at the top", "3", "3", "300-450 lines"],
   ["5", "Tick an item off", "Shared list", "Click the box next to \"milk\": it is struck through", "2", "3", "~150 loc"],

@@ -5,6 +5,8 @@ description: Use when turning a plan, feedback or a bug into issues or tickets (
 
 # Issues: the contract between the plan and every agent after it
 
+Plan milestones in build order. Name the usable action or release and start its outcome with “When this is done, Jay can …”. Map each goal to a milestone with real work. Slice by what a person does end to end, such as watching a video or buying access. Public, studio, admin, a repository or an API alone cannot be a slice. Start each milestone with “Tracer bullet: ” on the thinnest real issue through the system. Widen that path in later issues. Check the pyramid and pass 4 before filing.
+
 A builder knows only what the issue says, plus `AGENTS.md` and `docs/design.md`. Whatever the issue leaves unsaid, the builder will guess.
 
 Write issues from the CTO's plan (`docs/pyramid.md`, `docs/design.md`) as `routing`'s CTO role: `node .agents/skills/routing/scripts/roles.mjs cto` prints its model and effort, and the profile wins. Below Full, ask before the strongest tier when `roles.mjs cto` prints it (see `routing`), unless the profile sets `ask_before_strongest = false`. A yes covers every CTO job in the session, so the yes given for the pyramid plan covers this too. The design decisions are already made, so don't redesign here. If the plan has a gap, it's a ⏳ decision: write the issues you can, and use the `ask` skill for the gap. A gap in the MVP core is a 🛑 blocker.
@@ -58,7 +60,7 @@ Write issues from the CTO's plan (`docs/pyramid.md`, `docs/design.md`) as `routi
    - `blocker`, added next to `needs-human` when nothing can move until the person answers (see `ask`);
    - `human-approved`, below Full only, which only the person adds, to a pull request that changes the agents' rules. On Full the label doesn't exist: never ask for it (`automation`'s `references/full.md`);
    - `no-issue`, the only way a pull request skips the issue link. Dependabot gets it.
-9. **Dependencies both ways:** "Blocks start: #N" or "Blocks merge: #N" here (what it waits on), and the matching entry on #N.
+9. **Dependencies both ways:** "Blocks start: #N" or "Blocks merge: #N" here (what it waits on), and a "Related" link on #N. Start code as soon as its code dependencies merge. Give each live, device or host proof its own final issue marked `Kind: proof-only`. Nothing waits on it. Keep the code for running the test in a build issue.
 10. **Modules touched,** and whether the issue is **decoupled.** That's how `coordinate` knows what can run in parallel.
    - **Write it as `- **Modules:** <path>, <path>`,** one comma-separated list of every file or folder any slice writes (and its second writer; see `Fence:`), as precise as you can: `.agents/skills/qa/SKILL.md`, not `.agents/skills`. No Modules line means "unknown", and an unknown issue builds alone. In the kit's own repo, name the skill folders and `cli/` files; "synced copies" may end the line and counts as no module. Next to the line, add one `mod:<path>` label per path when you file the issue (under 50 characters: drop a leading `.agents/skills/`), so `overlap.mjs` can read the modules without the body (#1234).
    - **A slice that creates a module:** write "Copy `<the nearest existing module>`" in the goal.

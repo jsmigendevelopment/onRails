@@ -5,6 +5,8 @@ description: Use when the person has an idea for a new app, product or tool ("I 
 
 # /idea: from idea to a planned repo
 
+Plan milestones in build order. Name the usable action or release and start its outcome with “When this is done, Jay can …”. Map each goal to a milestone with real work. Slice by what a person does end to end, such as watching a video or buying access. Public, studio, admin, a repository or an API alone cannot be a slice. Start each milestone with “Tracer bullet: ” on the thinnest real issue through the system. Widen that path in later issues. Check the pyramid and pass 4 before filing.
+
 Run the steps in order. Don't write app code before step 10 unless the person says so. Save to files after every step, so a break or a new session loses nothing.
 
 **One prompt on Full automation.** The person gave the pitch with `/idea "<pitch>"`, and the level is Full (they said so, or answered yes to step 0's profile question; never from the profile alone)? Ask nothing else, from step 0 to the loop. Use auto grill. Say the level and the grill in one line, then run every step. Each step's "On Full" line says what replaces the person's answer. Every other level asks as written.

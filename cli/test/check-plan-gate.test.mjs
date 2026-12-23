@@ -22,10 +22,10 @@ const HEAD = `# Tracer-bullet pyramid
 
 ## Outline: every pass
 
-| Pass | Milestone | Slices | What "better" means, per slice | Status |
-|---|---|---|---|---|
-| 1 Works | pass-1 | all | thin and working | building |
-| 2 Real | pass-2 | core | the core deep | outline |
+| Pass | Milestone | Outcome | First issue | Slices | What "better" means, per slice | Status |
+|---|---|---|---|---|---|---|
+| 1 Works | Share a list | When this is done, Jay can open a list | Tracer bullet: Open a list | all | thin and working | building |
+| 2 Real | Restore an item | When this is done, Jay can undo a tick | Tracer bullet: Undo one tick | core | the core deep | outline |
 
 `;
 const STEPS = `## Current pass: steps
@@ -33,7 +33,7 @@ const STEPS = `## Current pass: steps
 | # | Step | Slice | Try it | Size | Lines | After | Needs | Makes |
 |---|---|---|---|---|---|---|---|---|
 | 1 | The skeleton | slice 0 | Open the test URL: the home page loads | 3 | about 200 lines | | | app |
-| 2 | See the list | Shared list | Open /list: the seeded items show | 3 | about 200 lines | 1 | app | list |
+| 2 | Tracer bullet: See the list | Shared list | Open /list: the seeded items show | 3 | about 200 lines | 1 | app | list |
 | 3 | Add an item | Shared list | Type milk and press Enter: it shows at the top | 3 | about 200 lines | 2 | list | item |
 | 4 | Tick an item off | Shared list | Click the box next to a seeded item: it is struck through | 2 | about 200 lines | 2 | list | |
 `;
@@ -54,10 +54,10 @@ test("the fixture plan passes with no warning", () => {
 });
 
 test("AC-2409-1: a need nothing earlier makes is a warning naming it; a loop and a later pass each fail", () => {
-  const needs = check({ steps: swapStep(2, "| 2 | See the list | Shared list | Open /list: the seeded items show | 3 | about 200 lines | 1 | app, household | list |") });
+  const needs = check({ steps: swapStep(2, "| 2 | Tracer bullet: See the list | Shared list | Open /list: the seeded items show | 3 | about 200 lines | 1 | app, household | list |") });
   assert.deepEqual(needs.errors, []);
   assert.match(text(needs.warnings), /step 2 .*needs "household", which no earlier step makes/);
-  const loop = check({ steps: swapStep(2, "| 2 | See the list | Shared list | Open /list: the seeded items show | 3 | about 200 lines | 1, 3 | app | list |") });
+  const loop = check({ steps: swapStep(2, "| 2 | Tracer bullet: See the list | Shared list | Open /list: the seeded items show | 3 | about 200 lines | 1, 3 | app | list |") });
   assert.match(text(loop.errors), /steps 2 → 3 → 2 wait for each other in a loop/);
   const later = check({ steps: swapStep(3, "| 3 | Add an item | Shared list | Type milk and press Enter: it shows at the top | 3 | about 200 lines | 2, pass 2 | list | item |") });
   assert.match(text(later.errors), /step 3 .*comes after pass 2, which is later than this pass \(1\)/);
@@ -71,7 +71,7 @@ test("AC-2409-1: the command exits 0 on a single-step slice and 1 on a loop", ()
   const dir = tmp("onrails-plan-2409-");
   const one = STEPS.split("\n").filter((l) => !/^\| [34] \|/.test(l)).join("\n");
   put(dir, "one.md", plan({ steps: one, musts: MUSTS(["| M1 | See the list | 2 |"]) }));
-  put(dir, "loop.md", plan({ steps: swapStep(2, "| 2 | See the list | Shared list | Open /list: the seeded items show | 3 | about 200 lines | 1, 4 | app | list |") }));
+  put(dir, "loop.md", plan({ steps: swapStep(2, "| 2 | Tracer bullet: See the list | Shared list | Open /list: the seeded items show | 3 | about 200 lines | 1, 4 | app | list |") }));
   const run = (file) => spawnSync(process.execPath, [SCRIPT, file], { cwd: dir, encoding: "utf8", env: safeEnv() });
   const ok = run("one.md");
   assert.equal(ok.status, 0, ok.stderr);
