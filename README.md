@@ -1,6 +1,6 @@
 <img src="assets/banner-dark.svg" alt="onRails: put your AI on rails. A train passes Pitch, Grill, Slice and Ship at golden hour. By Jay Smigen, JS Dev." width="960">
 
-[![Status: beta](https://img.shields.io/badge/status-beta-b45309?style=flat-square)](CHANGELOG.md) Early and actively changing. Expect rough edges, especially on first setup.
+[![Status: alpha](https://img.shields.io/badge/status-alpha-b45309?style=flat-square)](CHANGELOG.md) Early and actively changing. Expect rough edges, especially on first setup.
 
 **onRails** helps AI agents plan, build, review and ship your app within rules you set.
 

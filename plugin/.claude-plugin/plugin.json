@@ -1,7 +1,7 @@
 {
   "name": "or",
   "version": "0.8.2",
-  "description": "onRails (beta): type /idea or /join in any folder. Installs the kit's rules, skills and guardrails into the project, then hands off to the project's own copy.",
+  "description": "onRails (alpha): type /idea or /join in any folder. Installs the kit's rules, skills and guardrails into the project, then hands off to the project's own copy.",
   "author": {
     "name": "onRails",
     "url": "https://github.com/jsmigendevelopment/onRails"

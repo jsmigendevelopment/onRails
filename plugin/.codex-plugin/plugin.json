@@ -1,7 +1,7 @@
 {
   "name": "or",
   "version": "0.8.2",
-  "description": "onRails (beta): type $idea or $join in any folder. Installs the kit's rules, skills and guardrails into the project, then hands off to the project's own copy.",
+  "description": "onRails (alpha): type $idea or $join in any folder. Installs the kit's rules, skills and guardrails into the project, then hands off to the project's own copy.",
   "author": {
     "name": "onRails",
     "url": "https://github.com/jsmigendevelopment/onRails"
@@ -13,7 +13,7 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "onRails",
-    "shortDescription": "(beta) Idea to planned repo, then an agent build loop",
+    "shortDescription": "(alpha) Idea to planned repo, then an agent build loop",
     "developerName": "onRails",
     "category": "Developer Tools",
     "capabilities": ["Interactive", "Write"],

@@ -1,4 +1,4 @@
-// The beta label (#125): on while the version is 0.x, gone from 1.0.
+// The alpha label (#125): on while the version is 0.x, gone from 1.0.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -7,30 +7,30 @@ import { readJson } from "../src/files.mjs";
 
 const repo = (path) => fileURLToPath(new URL(`../../${path}`, import.meta.url));
 const { version } = readJson(repo("cli/package.json"));
-const beta = version.startsWith("0.");
+const alpha = version.startsWith("0.");
 const MANIFESTS = ["plugin/.claude-plugin/plugin.json", "plugin/.codex-plugin/plugin.json"];
-const BADGE = "[![Status: beta](https://img.shields.io/badge/status-beta-";
+const BADGE = "[![Status: alpha](https://img.shields.io/badge/status-alpha-";
 const LINE = "Early and actively changing. Expect rough edges, especially on first setup.";
 
 test("the version is plain x.y.z: a prerelease tag would hide it from npx onrails", () => {
   assert.match(version, /^\d+\.\d+\.\d+$/);
 });
 
-test("both plugin descriptions say (beta) exactly while the version is 0.x", () => {
-  for (const file of MANIFESTS) assert.equal(readJson(repo(file)).description.startsWith("onRails (beta): "), beta, file);
+test("both plugin descriptions say (alpha) exactly while the version is 0.x", () => {
+  for (const file of MANIFESTS) assert.equal(readJson(repo(file)).description.startsWith("onRails (alpha): "), alpha, file);
 });
 
-test("the README opens with the beta badge and its line, before the first section, exactly while the version is 0.x", () => {
+test("the README opens with the alpha badge and its line, before the first section, exactly while the version is 0.x", () => {
   const top = readFileSync(repo("README.md"), "utf8").split("\n## ")[0];
-  assert.equal(top.includes(BADGE), beta, "AC-149-2: the badge");
-  assert.equal(top.includes(LINE), beta, "AC-149-2: the line");
+  assert.equal(top.includes(BADGE), alpha, "AC-149-2: the badge");
+  assert.equal(top.includes(LINE), alpha, "AC-149-2: the line");
 });
 
-test("AC-149-1: the marketplace core entry and the Codex short description say (beta) exactly while 0.x", () => {
+test("AC-149-1: the marketplace core entry and the Codex short description say (alpha) exactly while 0.x", () => {
   const core = readJson(repo(".claude-plugin/marketplace.json")).plugins.find((p) => p.name === "core");
-  assert.equal(core.description.startsWith("(beta) "), beta);
+  assert.equal(core.description.startsWith("(alpha) "), alpha);
   const codex = readJson(repo("plugin/.codex-plugin/plugin.json")).interface.shortDescription;
-  assert.equal(codex.startsWith("(beta) "), beta);
+  assert.equal(codex.startsWith("(alpha) "), alpha);
 });
 
 test("AC-149-3, AC-149-4: the README says what the grill does on each level and names npx onrails update", () => {
