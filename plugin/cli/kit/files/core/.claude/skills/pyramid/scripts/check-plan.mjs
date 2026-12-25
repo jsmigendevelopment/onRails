@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { LIMIT, checkSizes, readSize, sizeWarnings } from "../../issues/scripts/check-issue-size.mjs";
 import { checkJourneys, checkMustHaves, checkWords } from "./plan-coverage.mjs";
 import { dirname, join } from "node:path";
-import { shapeErrors, actionError } from "./plan-shape.mjs";
+import { shapeErrors, actionError, conceptWarnings } from "./plan-shape.mjs";
 import { checkGate } from "./plan-gate.mjs";
 import { checkGraph } from "./plan-graph.mjs";
 
@@ -292,7 +292,7 @@ export function checkPlan(text, { perSlice = PER_SLICE, sourceGoals = [] } = {})
   for (const id of sourceGoals) if (!mapped.includes(id)) problem("plan", "missing MVP goal " + id);
   for (const slice of slices) if (actionError(slice)) problem("slice " + slice, "name an end-to-end action");
   const milestones = rows("pass", "status").map(row => ({
-    order: Number(row.pass.match(/\d+/)?.[0]), title: row.milestone, outcome: row.outcome,
+    stage: row.stage, order: Number(row.pass.match(/\d+/)?.[0]), title: row.milestone, outcome: row.outcome,
     slices: /\bbuilding\b/i.test(row.status) ? featureSteps : [row["first issue"]].filter(Boolean),
   }));
   if (slices.length) {
@@ -310,7 +310,11 @@ export function checkPlan(text, { perSlice = PER_SLICE, sourceGoals = [] } = {})
   if (stats.longestChain > 1 && stats.longestChain === steps.length && steps.length > 3) {
     warnings.push("plan: every step waits for the one before it, so only one builder can work at a time. Check which steps really depend on each other");
   }
-  return { errors, warnings, stats };
+  const notes = visibleLines(text).join("\n");
+  const skippedStages = Object.fromEntries([...notes.matchAll(/^skip stage ([1-7]):[ \t]*(.+)$/gim)].map(m => [m[1],m[2]]));
+  const evidence = Object.fromEntries([...notes.matchAll(/^evidence ([a-z-]+):[ \t]*(.+)$/gim)].map(m => [m[1],m[2]]));
+  const returnToCTO = conceptWarnings({milestones, goals:mapped, notes, skippedStages, evidence}, {mappedByTable:true});
+  return { errors, warnings, stats, returnToCTO };
 }
 
 function main(argv) {
@@ -326,6 +330,7 @@ function main(argv) {
     .split(/^##\s+Done when\s*$/im)[1]?.split(/^##\s/m)[0] ?? "" : "";
   const sourceGoals = [...goals.matchAll(/^\s*[-*]\s+([\w.-]+):\s*\S/gm)].map(m => m[1]);
   const r = checkPlan(readFileSync(file, "utf8"), { perSlice, sourceGoals });
+  r.warnings.push(...(r.returnToCTO ?? []));
   if (json) { console.log(JSON.stringify(r, null, 2)); return r.errors.length ? 1 : 0; }
   for (const e of r.errors) console.error(`error: ${e}`);
   for (const w of r.warnings) console.log(`warn:  ${w}`);
